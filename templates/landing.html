@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RTI – Requirement Traceability Intelligence</title>
+  <meta name="description" content="Turn unclear customer project requests into clear, structured, verbatim-traceable requirements, clarification questions, deliverables checklists, and PDF briefs." />
+  <meta name="theme-color" content="#000000" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <meta property="og:title" content="RTI – Requirement Traceability Intelligence" />
+  <meta property="og:description" content="Convert vague client messages into verified, editable project requirements with Gemini AI and exact source-wording traceability." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="{{ url_for('static', filename='images/horizon.png', _external=True) }}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="RTI – Requirement Traceability Intelligence" />
+  <meta name="twitter:description" content="Convert vague client messages into verified, editable project requirements with exact source-wording traceability." />
+  <meta name="twitter:image" content="{{ url_for('static', filename='images/horizon.png', _external=True) }}" />
+
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/rti-logo.png', v="10-" ~ asset_v) }}" />
+  <link rel="preload" as="image" href="{{ url_for('static', filename='images/horizon.png') }}" fetchpriority="high" />
+  <link rel="preload" href="{{ url_for('static', filename='css/jakarta.woff2') }}" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css', v="10-" ~ asset_v) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css', v="10-" ~ asset_v) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css', v="10-" ~ asset_v) }}" />
+</head>
+<body class="rti-landing">
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="rti-header rti-header--fixed">
+    <nav class="rti-header-inner" aria-label="Primary navigation">
+      <a class="rti-brand" href="{{ url_for('landing') }}">
+        <img class="rti-brand-logo" src="{{ url_for('static', filename='images/rti-logo.png', v="10-" ~ asset_v) }}" alt="" width="34" height="34" />
+        <span class="rti-brand-wordmark">RTI</span>
+      </a>
+
+      <button
+        type="button"
+        class="rti-burger"
+        id="rtiMenuToggle"
+        aria-expanded="false"
+        aria-controls="rtiNavMenu"
+        aria-label="Toggle navigation menu"
+      >
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <path d="M2.5 5H15.5M2.5 9H15.5M2.5 13H15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <div class="rti-nav-menu" id="rtiNavMenu">
+        <a class="rti-nav-item" href="#features">Example</a>
+        <a class="rti-nav-item" href="#how-it-works">How it works</a>
+        <a class="rti-nav-item" href="#faq">FAQ</a>
+        <a class="rti-nav-item" href="#about">About</a>
+        <a class="rti-nav-pill-btn" href="{{ url_for('saved_analyses') }}">Saved briefs <span aria-hidden="true">&#8599;</span></a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="rti-hero" aria-label="RTI introduction">
+      <div class="hero-copy">
+        <h1>From client chats<br>to <em>clear briefs.</em></h1>
+        <p>Trace requirements to your client&rsquo;s exact words.<br> Spot gaps and ask the right questions before you build.</p>
+        <div class="hero-actions">
+          <a class="hero-primary" href="{{ url_for('index') }}">Open workspace <span aria-hidden="true">&rarr;</span></a>
+          <form method="POST" action="{{ url_for('analyse_sample') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">
+              <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4" stroke-linejoin="round" stroke-linecap="round"/></svg>
+              Try sample brief
+            </button>
+          </form>
+        </div>
+      </div>
+      <a class="explore" href="#features" aria-label="Explore the example">
+        <svg width="19" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v15m-6-6 6 6 6-6"/></svg>
+      </a>
+    </section>
+
+    <section class="rti-section trace-demo" id="features">
+      <div class="demo-heading">
+        <h2 class="rti-section-title">What did the client <em>mean?</em></h2>
+        <div class="scenario-picker">
+          <button type="button" aria-label="Previous example" data-step="-1">&larr;</button>
+          <span aria-live="polite" id="scenarioName">Food delivery</span>
+          <button type="button" aria-label="Next example" data-step="1">&rarr;</button>
+        </div>
+      </div>
+      <div class="trace-window rti-reveal">
+        <div class="message">
+          <div class="source-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true"><path d="M7 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4zM7 9h10M7 13h6"/></svg>
+            Client message
+          </div>
+          <blockquote>&ldquo;We need an app where customers can <span data-quote="0">order food</span> and <span data-quote="1" class="lit">track delivery</span>.&rdquo;</blockquote>
+        </div>
+        <div class="trace-review">
+          <div role="group" aria-label="Explore classifications">
+            {% for label in ['Confirmed','Unclear','Missing'] %}
+            <button type="button" aria-pressed="{{ 'true' if loop.index0 == 1 else 'false' }}">{{ label }}</button>
+            {% endfor %}
+          </div>
+          <div aria-live="polite">
+            <p hidden>Customers must be able to place food orders in the app.</p>
+            <p>Does tracking mean a live map, or would delivery status updates be enough?</p>
+            <p hidden>Should customers pay in the app or on delivery? The message leaves payment open.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rti-section" id="how-it-works">
+      <h2 class="rti-section-title">From request to <em>sign-off</em></h2>
+      <div class="workflow">
+        {% for title, description, icon in [
+          ('Paste','Start with a chat, email or meeting notes. Use 15–15,000 characters.','M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4'),
+          ('Analyse','See what the client confirmed, what needs clarification and what they left out.','M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M2 12h20'),
+          ('Approve','Verify quotes, record answers and export a PDF for sign-off.','M20 12a9 9 0 1 1-6-8M8 11l4 4L22 4')
+        ] %}
+        <article>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="{{ icon }}"/></svg>
+          <h3><strong>0{{ loop.index }}</strong> {{ title }}</h3>
+          <p>{{ description }}</p>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="rti-section" id="faq">
+
+      <h2 class="rti-section-title">Common <em>questions</em></h2>
+
+      <div class="accordion rti-faq-accordion rti-reveal" id="rtiFaqAccordion">
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faqStored" aria-expanded="true" aria-controls="faqStored">
+              Is my data stored?
+            </button>
+          </h3>
+          <div id="faqStored" class="accordion-collapse collapse show" data-bs-parent="#rtiFaqAccordion">
+            <div class="accordion-body">RTI sends requests to Google Gemini for live analysis and saves the briefs so you can edit or delete them. Remove secrets and confidential information first. Free hosting may clear saved data on restart.</div>
+          </div>
+        </div>
+
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faqPrivacy" aria-expanded="false" aria-controls="faqPrivacy">
+              Who can see my briefs?
+            </button>
+          </h3>
+          <div id="faqPrivacy" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
+            <div class="accordion-body">Anyone using this browser profile can access its saved briefs. Clearing cookies or switching devices removes access.</div>
+          </div>
+        </div>
+
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faqInvent" aria-expanded="false" aria-controls="faqInvent">
+              Can the AI invent requirements?
+            </button>
+          </h3>
+          <div id="faqInvent" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
+            <div class="accordion-body">Yes. RTI checks quotes against the original text and marks missing details separately. Review each interpretation before you approve it.</div>
+          </div>
+        </div>
+
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faqAccount" aria-expanded="false" aria-controls="faqAccount">
+              Do I need an account?
+            </button>
+          </h3>
+          <div id="faqAccount" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
+            <div class="accordion-body">No. Open the workspace directly or explore the sample brief without signing up.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rti-section" id="about">
+      <div class="rti-about-box">
+        <h2 class="rti-section-title">Start with a <em>message.</em></h2>
+        <p>No account required.</p>
+        <a class="hero-primary" href="{{ url_for('index') }}">Create a brief <span aria-hidden="true">&rarr;</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rti-footer">
+    <div><strong>RTI</strong> &middot; Requirement Traceability Intelligence</div>
+    <div>Built by Team Arrow for CodeWarriors India 2026</div>
+    <a href="#main">Back to top &uarr;</a>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v="10-" ~ asset_v) }}" defer></script>
+  {% if request.endpoint in ('index', 'landing') %}
+  <script src="{{ url_for('static', filename='js/gsap.min.js', v=asset_v) }}" defer></script>
+  {% endif %}
+  <script src="{{ url_for('static', filename='js/effects.js', v="10-" ~ asset_v) }}" defer></script>
+</body>
+</html>

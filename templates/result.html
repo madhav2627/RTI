@@ -1,0 +1,600 @@
+{% extends "base.html" %}
+{% block title %}{{ analysis.project_name }} – {{ app_name }}{% endblock %}
+{% block meta_description %}Traceable requirements, clarification questions, deliverables checklist, and editable project brief for {{ analysis.project_name }}.{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex" />{% endblock %}
+{% block body_attrs %}data-page="result"{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/review.css', v='4-' ~ asset_v) }}">
+{% endblock %}
+{% block content %}
+{% set conflict_count = conflicting_codes | length if conflicting_codes else (analysis.conflict_notes | length) %}
+{% set total_d = analysis.counts.deliverables_total %}
+{% set done_d = analysis.counts.deliverables_completed %}
+{% set pct_d = (done_d * 100 // total_d) if total_d > 0 else 0 %}
+
+<div class="rti-page-shell">
+  <h1 class="visually-hidden">{{ analysis.project_name }}</h1>
+
+  <div class="workspace-header">
+    <div class="brief-heading">
+      <textarea rows="1" id="projectNameInput" class="project-title-input" name="project_name"
+        maxlength="120"  aria-label="Editable project name">{{ analysis.project_name }}</textarea>
+      <div class="brief-meta">
+        {% if analysis.model_used == 'sample-data' %}<span class="status-pill pill-sample">Sample</span>{% endif %}
+        <a href="{{ url_for('analysis_history', analysis_id=analysis.id) }}" id="versionBadge" title="Version history">v{{ analysis.current_version }}</a>
+        <span><span id="kpiApproved">{{ analysis.counts.approved }} / {{ analysis.counts.total }}</span> approved</span>
+        <button class="checks-link" type="button" data-bs-toggle="offcanvas" data-bs-target="#reviewChecks" aria-controls="reviewChecks">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></svg>
+          Review checks
+        </button>
+        <span class="unsaved-pill d-none" id="unsavedBadge">Unsaved changes</span>
+      </div>
+    </div>
+    <div class="brief-actions">
+      <button type="button" class="btn btn-rti-primary" id="saveChangesBtn">
+        <span class="save-label">Save changes</span>
+        <span class="save-spinner d-none">Saving&hellip;</span>
+      </button>
+      <form method="POST" action="{{ url_for('export_analysis_pdf', analysis_id=analysis.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-rti-outline">Export PDF</button>
+      </form>
+      <div class="dropdown">
+        <button class="btn btn-rti-outline" type="button" aria-label="More actions" data-bs-toggle="dropdown" aria-expanded="false">
+          <svg width="20" height="16" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="17" cy="8" r="1.6"/></svg>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end">
+          <button type="button" id="copyBriefBtnTop" class="dropdown-item">Copy brief</button>
+          <a class="dropdown-item" href="{{ url_for('analysis_history', analysis_id=analysis.id) }}">Version history</a>
+          <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteAnalysisModal">Delete brief</button>
+          <div class="dropdown-divider"></div>
+          <small class="dropdown-item-text text-secondary" id="updatedAtText">Updated {{ analysis.updated_at }}</small>
+          {% if analysis.model_used and analysis.model_used != 'sample-data' %}<small class="dropdown-item-text">{{ analysis.model_used }}</small>{% endif %}
+        </div>
+      </div>
+    </div>
+    <div id="saveBar">
+      <input type="text" id="changeSummaryInput" name="change_summary" class="form-control form-control-app" maxlength="300"
+        placeholder="Add a note about your changes (optional)" aria-label="Change summary note">
+      <details class="small mt-2">
+        <summary>Revision details</summary>
+        <div class="d-flex gap-2 flex-wrap mt-2">
+          <input id="editedBy" class="form-control form-control-app w-auto" maxlength="120" placeholder="Edited by" aria-label="Edited by">
+          <input id="changeSource" class="form-control form-control-app w-auto" maxlength="160" placeholder="Source (email, meeting...)" aria-label="Source of change">
+        </div>
+      </details>
+    </div>
+  </div>
+  <div id="impactNotice" role="status" class="review-alert {% if not analysis.result_json.impact %}d-none{% endif %}">
+    <span>{{ analysis.result_json.impact | default([]) | join(' ') }}</span>
+    <button type="button" data-bs-toggle="offcanvas" data-bs-target="#reviewChecks">Review checks</button>
+  </div>
+
+  <div class="rti-mini-summary" id="miniSummaryBar" hidden>
+    <span class="text-truncate">{{ analysis.project_name }}</span>
+    <button type="button" class="btn btn-sm btn-rti-primary" id="miniSaveBtn">Save changes</button>
+  </div>
+
+  {% if analysis.conflict_notes or conflicting_codes %}
+  <div id="conflictCallout" class="review-alert">
+    <details>
+      <summary>Conflict detected {% if conflicting_codes %}<span>&middot; {{ conflicting_codes | join(', ') }}</span>{% endif %}</summary>
+      {% for note in analysis.conflict_notes %}<p>{{ note }}</p>
+      {% else %}<p>Check the flagged requirements against the client message.</p>{% endfor %}
+    </details>
+    {% if conflicting_codes %}
+    <button type="button" data-jump-conflicts="true" title="Jump to conflicting items">Review &rarr;</button>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Main Two-Column Traceability Layout -->
+  <div class="row g-3 g-lg-4">
+    <!-- Left Column: Original Verbatim Source Request (collapsed toggle on mobile) -->
+    <aside class="col-lg-4">
+      <div class="card surface-card sticky-source-panel">
+        <div class="card-body">
+          <h2 class="section-heading-sm d-none d-lg-flex">Client message</h2>
+          <button type="button" class="btn btn-sm btn-rti-outline w-100 d-lg-none" id="toggleOriginalRequestBtn"
+            data-bs-toggle="collapse" data-bs-target="#originalRequestCollapse" aria-expanded="false" aria-controls="originalRequestCollapse">
+            Show original request
+          </button>
+          <div class="collapse d-lg-block" id="originalRequestCollapse">
+            <div class="source-text-box" id="originalRequestBox" tabindex="0">{% for seg in request_segments %}{% if seg.highlighted %}<button type="button" class="source-mark source-mark-{{ seg.classification | lower }}" data-req-code="{{ seg.requirement_code }}" title="Linked to {{ seg.requirement_code }} ({{ seg.classification }})">{{ seg.text }}</button>{% else %}{{ seg.text }}{% endif %}{% endfor %}</div>
+
+            <p class="source-hint">{% if analysis.original_request %}Select highlighted text to open its requirement.{% else %}This manual brief started without a client message.{% endif %}</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Column: Tabbed Editable Workspace -->
+    <section class="col-lg-8">
+      <div class="card surface-card">
+        <div class="card-header surface-card-header pb-0 pt-2 px-3 px-md-4 border-bottom">
+          <ul class="nav nav-underline workspace-tabs" id="workspaceTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button
+                class="nav-link active"
+                id="tab-requirements"
+                data-bs-toggle="tab"
+                data-bs-target="#panel-requirements"
+                type="button"
+                role="tab"
+                aria-controls="panel-requirements"
+                aria-selected="true"
+              >
+                Requirements <span class="tab-count" id="tabCountReqs">{{ analysis.requirements | length }}</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button
+                class="nav-link"
+                id="tab-questions"
+                data-bs-toggle="tab"
+                data-bs-target="#panel-questions"
+                type="button"
+                role="tab"
+                aria-controls="panel-questions"
+                aria-selected="false"
+              >
+                Questions <span class="tab-count" id="tabCountQuestions">{{ analysis.clarification_questions | length }}</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button
+                class="nav-link"
+                id="tab-deliverables"
+                data-bs-toggle="tab"
+                data-bs-target="#panel-deliverables"
+                type="button"
+                role="tab"
+                aria-controls="panel-deliverables"
+                aria-selected="false"
+              >
+                Deliverables <span class="tab-count" id="tabCountDeliverables">{{ analysis.deliverables | length }}</span>
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button
+                class="nav-link"
+                id="tab-brief"
+                data-bs-toggle="tab"
+                data-bs-target="#panel-brief"
+                type="button"
+                role="tab"
+                aria-controls="panel-brief"
+                aria-selected="false"
+              >
+                Brief
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card-body p-3 p-md-4">
+          <div class="tab-content" id="workspaceTabContent">
+            <!-- TAB 1: REQUIREMENTS REGISTER -->
+            <div class="tab-pane fade show active" id="panel-requirements" role="tabpanel" aria-labelledby="tab-requirements">
+              <div class="review-tools">
+                <input type="search" id="reqSearchInput" class="form-control form-control-app" placeholder="Search requirements" aria-label="Search requirements">
+                <select id="reqFilterBar" class="form-select form-control-app" aria-label="Filter requirements">
+                  <option value="ALL">All statuses</option>
+                  <option value="CONFIRMED">Confirmed ({{ analysis.counts.confirmed }})</option>
+                  <option value="UNCLEAR">Unclear ({{ analysis.counts.unclear }})</option>
+                  <option value="MISSING">Missing ({{ analysis.counts.missing }})</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="PENDING_APPROVAL">Needs approval</option>
+                </select>
+                <button type="button" class="btn btn-rti-outline" id="addRequirementBtn" aria-label="Add requirement">+ Add</button>
+              </div>
+
+              <div id="requirementsContainer" class="d-flex flex-column gap-3">
+                {% for req in analysis.requirements %}
+                <article
+                  class="req-card req-border-{{ req.classification | lower }}"
+                  data-req-id="{{ req.id }}"
+                  data-req-code="{{ req.requirement_code }}"
+                  data-classification="{{ req.classification }}"
+                  data-approval="{{ req.approval_status }}"
+                  {% if req.conflict_flag %}data-conflict="true"{% endif %}
+                >
+                  <details class="req-disclosure" name="requirement">
+                    <summary class="req-summary">
+                      <span class="req-code">{{ req.requirement_code }}</span>
+                      <span class="req-caption">{{ req.title }}</span>
+                      {% if req.conflict_flag %}<span class="conflict-dot" title="Conflict Flag" aria-label="Conflict Flag">!</span>{% endif %}
+                      <span class="status-pill pill-{{ req.classification | lower }} req-class-badge">{{ "Rejected" if req.approval_status == "Rejected" else req.classification | title }}</span>
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+                    </summary>
+                  <div class="req-card-body">
+                    {% if req.conflict_flag %}
+                    {% for note in analysis.conflict_notes %}<p class="conflict-note">{{ note }}</p>{% endfor %}
+                    {% endif %}
+                    <div class="row g-2 mb-2">
+                      <div class="col-md-7">
+                        <label class="form-label-xs" for="req-title-{{ req.id }}">Title</label>
+                        <textarea
+                          rows="1"
+                          id="req-title-{{ req.id }}"
+                          name="req_title_{{ req.id }}"
+                          class="form-control form-control-sm form-control-app req-title-input"
+                          maxlength="180">{{ req.title }}</textarea>
+                      </div>
+                      <div class="col-md-5">
+                        <label class="form-label-xs" for="req-class-{{ req.id }}">Classification</label>
+                        <select id="req-class-{{ req.id }}" name="req_class_{{ req.id }}" class="form-select form-select-sm form-control-app req-class-select">
+                          <option value="CONFIRMED" {% if req.classification == 'CONFIRMED' %}selected{% endif %}>Confirmed</option>
+                          <option value="UNCLEAR" {% if req.classification == 'UNCLEAR' %}selected{% endif %}>Unclear</option>
+                          <option value="MISSING" {% if req.classification == 'MISSING' %}selected{% endif %}>Missing</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="mb-2">
+                      <label class="form-label-xs" for="req-desc-{{ req.id }}">Requirement description</label>
+                      <textarea
+                        id="req-desc-{{ req.id }}"
+                        name="req_desc_{{ req.id }}"
+                        class="form-control form-control-sm form-control-app req-desc-input"
+                        rows="2"
+                        maxlength="2000"
+                      >{{ req.description }}</textarea>
+                    </div>
+
+                    <!-- Source Evidence Strip -->
+                    <div class="source-evidence mb-2">
+                      {% if req.classification == 'MISSING' %}
+                      <span class="small text-secondary fst-italic">No source wording provided (missing decision).</span>
+                      {% elif req.quote_verified and req.source_quote %}
+                      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <button
+                          type="button"
+                          class="source-quote-btn"
+                          data-jump-code="{{ req.requirement_code }}"
+                          title="Highlight this quote in the original request"
+                        >
+                          &ldquo;{{ req.source_quote }}&rdquo;
+                        </button>
+                        <span class="verified-tag">Verified verbatim source</span>
+                      </div>
+                      {% elif req.quote_status == 'unverified' %}
+                      <button
+                        type="button"
+                        class="unverified-tag-btn"
+                        data-bs-toggle="tooltip"
+                        data-bs-placement="top"
+                        data-bs-title="This wording could not be found exactly in the original text, so it is not shown as evidence."
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.8" />
+                          <path d="M12 11v5.5M12 7.8h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                        <span>Unverified wording</span>
+                      </button>
+                      {% else %}
+                      <span class="small text-secondary fst-italic">No source wording provided.</span>
+                      {% endif %}
+                    </div>
+
+                    {% if req.possible_interpretations %}
+                    <div class="interp-box mb-2">
+                      <div class="form-label-xs mb-1">Possible meanings</div>
+                      <ul class="mb-0 ps-3 small">
+                        {% for interp in req.possible_interpretations %}
+                        <li>{{ interp }}</li>
+                        {% endfor %}
+                      </ul>
+                    </div>
+                    {% endif %}
+
+                    <!-- Separate Clarification & Approval Controls -->
+                    <div class="row g-2 pt-2 border-top">
+                      <div class="col-sm-6 col-md-4">
+                        <label class="form-label-xs" for="req-clar-{{ req.id }}">Clarification status</label>
+                        <select id="req-clar-{{ req.id }}" name="req_clar_{{ req.id }}" class="form-select form-select-sm form-control-app req-clar-select">
+                          {% for opt in ['Not Required', 'Pending Clarification', 'Clarified'] %}
+                          <option value="{{ opt }}" {% if req.clarification_status == opt %}selected{% endif %}>{{ opt }}</option>
+                          {% endfor %}
+                        </select>
+                      </div>
+                      <div class="col-sm-6 col-md-4">
+                        <label class="form-label-xs" for="req-appr-{{ req.id }}">Approval status (manual)</label>
+                        <select id="req-appr-{{ req.id }}" name="req_appr_{{ req.id }}" class="form-select form-select-sm form-control-app req-appr-select">
+                          {% for opt in approval_options %}
+                          <option value="{{ opt }}" {% if req.approval_status == opt %}selected{% endif %}>{{ opt }}</option>
+                          {% endfor %}
+                        </select>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label-xs" for="req-approver-{{ req.id }}">Reviewer name (optional)</label>
+                        <input
+                          type="text"
+                          id="req-approver-{{ req.id }}"
+                          name="req_approver_{{ req.id }}"
+                          class="form-control form-control-sm form-control-app req-approver-input"
+                          maxlength="120"
+                          value="{{ req.approver_name }}"
+                          placeholder="e.g., Client / PM"
+                        />
+                      </div>
+                    </div>
+                    <label class="form-label-xs mt-2" for="decision-{{ req.id }}">Decision notes</label>
+                    <input id="decision-{{ req.id }}" class="form-control form-control-sm form-control-app req-notes" maxlength="500" value="{{ req.approval_notes }}" placeholder="Reason for approval or rejection (optional)">
+                    <small class="decision-date text-secondary">{{ req.decision_date }}</small>
+                  </div>
+                  </details>
+                </article>
+                {% endfor %}
+              </div>
+              <div id="reqEmptyFilterMsg" class="text-center text-secondary small py-4 d-none">
+                {% if analysis.requirements %}No requirements match this search or filter.{% else %}Select + Add to write your first requirement. Save it to link questions and deliverables.{% endif %}
+              </div>
+            </div>
+
+            <!-- TAB 2: CLARIFICATION QUESTIONS -->
+            <div class="tab-pane fade" id="panel-questions" role="tabpanel" aria-labelledby="tab-questions">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                  <h2 class="section-heading-sm mb-0">Client questions</h2>
+                  <div class="small text-secondary">Approval is a separate step.</div>
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-rti-accent px-3" id="copyQuestionsBtn">
+                    Copy Questions
+                  </button>
+                  <button type="button" class="btn btn-sm btn-rti-outline px-3" id="addQuestionBtn">
+                    + Add Question
+                  </button>
+                </div>
+              </div>
+
+              <div id="questionsContainer" class="d-flex flex-column gap-3">
+                {% for q in analysis.clarification_questions %}
+                <div class="sub-card q-card" data-q-id="{{ q.id }}">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <select id="q-ref-{{ q.id }}" name="q_ref_{{ q.id }}" class="form-select form-select-sm form-control-app w-auto q-ref-select" aria-label="Linked requirement ID">
+                        <option value="">General</option>
+                        {% for r in analysis.requirements %}
+                        <option value="{{ r.requirement_code }}" {% if q.requirement_code == r.requirement_code %}selected{% endif %}>{{ r.requirement_code }}</option>
+                        {% endfor %}
+                      </select>
+                      <select id="q-prio-{{ q.id }}" name="q_prio_{{ q.id }}" class="form-select form-select-sm form-control-app w-auto q-priority-select" aria-label="Priority">
+                        {% for opt in priority_options %}
+                        <option value="{{ opt }}" {% if q.priority == opt %}selected{% endif %}>{{ opt }} Priority</option>
+                        {% endfor %}
+                      </select>
+                      <select id="q-stat-{{ q.id }}" name="q_stat_{{ q.id }}" class="form-select form-select-sm form-control-app w-auto q-status-select" aria-label="Question status">
+                        {% for opt in question_status_options %}
+                        <option value="{{ opt }}" {% if q.status == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <button type="button" class="btn-remove-item remove-item-btn" title="Remove question">Remove</button>
+                  </div>
+
+                  <div class="mb-2">
+                    <label class="form-label-xs" for="q-text-{{ q.id }}">Question</label>
+                    <textarea id="q-text-{{ q.id }}" name="q_text_{{ q.id }}" class="form-control form-control-sm form-control-app q-text-input" rows="2" maxlength="1000">{{ q.question }}</textarea>
+                  </div>
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label class="form-label-xs" for="q-reason-{{ q.id }}">Why this is needed</label>
+                      <textarea id="q-reason-{{ q.id }}" name="q_reason_{{ q.id }}" class="form-control form-control-sm form-control-app q-reason-input" rows="2" maxlength="800">{{ q.reason }}</textarea>
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label-xs" for="q-resp-{{ q.id }}">Customer response (optional)</label>
+                      <textarea id="q-resp-{{ q.id }}" name="q_resp_{{ q.id }}" class="form-control form-control-sm form-control-app q-response-input" rows="2" maxlength="1500" placeholder="Paste customer’s answer once received…">{{ q.response }}</textarea>
+                      <input class="form-control form-control-sm form-control-app mt-2 q-recorder" aria-label="Response recorded by" placeholder="Recorded by (optional)" maxlength="120" value="{{ q.recorded_by }}">
+                      <small class="response-date text-secondary">{{ q.response_date }}</small>
+                    </div>
+                  </div>
+                </div>
+                {% else %}
+                <div class="text-center text-secondary small py-4 empty-placeholder" id="noQuestionsMsg">
+                  No clarification questions generated. Use &ldquo;+ Add Question&rdquo; if you want to ask the customer something.
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+
+            <!-- TAB 3: DELIVERABLES CHECKLIST -->
+            <div class="tab-pane fade" id="panel-deliverables" role="tabpanel" aria-labelledby="tab-deliverables">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                  <h2 class="section-heading-sm mb-0">Deliverables Checklist</h2>
+                  <div class="small text-secondary">Tick items off anytime&mdash;checkboxes save instantly.</div>
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-rti-accent px-3" id="copyDeliverablesBtn">
+                    Copy Checklist
+                  </button>
+                  <button type="button" class="btn btn-sm btn-rti-outline px-3" id="addDeliverableBtn">
+                    + Add Item
+                  </button>
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <div class="d-flex justify-content-between small text-secondary mb-1">
+                  <span>Progress</span>
+                  <span id="deliverableProgressLabel">{{ done_d }} of {{ total_d }} completed ({{ pct_d }}%)</span>
+                </div>
+                <div class="progress progress-slim" role="progressbar" aria-label="Deliverables completion" aria-valuenow="{{ pct_d }}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar rti-progress-fill" id="deliverableProgressBar" data-progress-pct="{{ pct_d }}"></div>
+                </div>
+              </div>
+
+              <div id="deliverablesContainer" class="d-flex flex-column gap-2">
+                {% for d in analysis.deliverables %}
+                <div class="sub-card d-card {% if d.completed %}d-card-done{% endif %}" data-d-id="{{ d.id }}">
+                  <div class="d-flex align-items-start gap-2 gap-md-3">
+                    <div class="form-check pt-1 flex-shrink-0">
+                      <input
+                        id="d-check-{{ d.id }}"
+                        name="d_check_{{ d.id }}"
+                        class="form-check-input d-check-input"
+                        type="checkbox"
+                        aria-label="Mark deliverable completed"
+                        {% if d.completed %}checked{% endif %}
+                      />
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                      <div class="mb-2">
+                        <textarea
+                          rows="1"
+                          id="d-desc-{{ d.id }}"
+                          name="d_desc_{{ d.id }}"
+                          class="form-control form-control-sm form-control-app d-desc-input {% if d.completed %}text-decoration-line-through text-secondary{% endif %}"
+                          maxlength="500"
+
+                          aria-label="Deliverable description">{{ d.description }}</textarea>
+                      </div>
+                      <div class="row g-2 align-items-center mb-2">
+                        <div class="col-5 col-sm-3">
+                          <select id="d-ref-{{ d.id }}" name="d_ref_{{ d.id }}" class="form-select form-select-sm form-control-app d-ref-select" aria-label="Linked requirement ID">
+                            <option value="">No link</option>
+                            {% for r in analysis.requirements %}
+                            <option value="{{ r.requirement_code }}" {% if d.requirement_code == r.requirement_code %}selected{% endif %}>{{ r.requirement_code }}</option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                        <div class="col-7 col-sm-5">
+                          <select id="d-stat-{{ d.id }}" name="d_stat_{{ d.id }}" class="form-select form-select-sm form-control-app d-status-select" aria-label="Deliverable status">
+                            {% for opt in deliverable_status_options %}
+                            <option value="{{ opt }}" {% if d.status == opt %}selected{% endif %}>{{ opt }}</option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                        <div class="col-12 col-sm-4 text-sm-end">
+                          <button type="button" class="btn-remove-item remove-item-btn">Remove</button>
+                        </div>
+                      </div>
+                      <div>
+                        <textarea
+                          rows="1"
+                          id="d-dep-{{ d.id }}"
+                          name="d_dep_{{ d.id }}"
+                          class="form-control form-control-sm form-control-app d-dep-input {% if d.dependency_note %}d-dep-has-note{% endif %}"
+                          maxlength="400"
+
+                          placeholder="Dependency note"
+                          aria-label="Dependency note">{{ d.dependency_note }}</textarea>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {% else %}
+                <div class="text-center text-secondary small py-4 empty-placeholder" id="noDeliverablesMsg">
+                  No deliverables listed yet. Click &ldquo;+ Add Item&rdquo; to build your checklist.
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+
+            <!-- TAB 4: FINAL EDITABLE PROJECT BRIEF -->
+            <div class="tab-pane fade" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief">
+              <div class="mb-3">
+                <label for="projectSummaryInput" class="form-label fw-medium text-bright mb-1">
+                  1. Project Overview <span class="fw-normal small text-secondary">(editable without calling Gemini)</span>
+                </label>
+                <textarea
+                  id="projectSummaryInput"
+                  name="project_summary"
+                  class="form-control form-control-app"
+                  rows="3"
+                  maxlength="2000"
+                >{{ analysis.project_summary }}</textarea>
+              </div>
+
+              <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="button" class="btn btn-rti-accent btn-sm px-3" id="copyFullBriefBtn">Copy Full Brief</button>
+                <button type="button" class="btn btn-rti-accent-outline btn-sm px-3" id="copyQuestionsBtnBrief">Copy Questions</button>
+                <button type="button" class="btn btn-rti-accent-outline btn-sm px-3" id="copyDeliverablesBtnBrief">Copy Checklist</button>
+                <form method="POST" action="{{ url_for('export_analysis_pdf', analysis_id=analysis.id) }}" class="rti-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn btn-rti-outline btn-sm px-3">Download PDF</button>
+                </form>
+              </div>
+
+              <details class="mb-3 small" id="traceMatrix">
+                <summary class="rti-link-accent">Traceability matrix</summary>
+                <p class="text-secondary my-2">Current edits are included. Rejected requirements and their linked items stay out of exports.</p>
+                <div class="table-responsive">
+                  <table class="table table-sm">
+                    <thead><tr><th>Requirement</th><th>Evidence</th><th>Questions and replies</th><th>Deliverables</th><th>Decision</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </details>
+              <div class="brief-preview-box">
+                <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                  <span class="small fw-semibold text-uppercase text-secondary">8-Section Project Brief (Copy Preview)</span>
+                  <span class="small text-secondary" id="briefSyncStatus">Synced with saved v{{ analysis.current_version }}</span>
+                </div>
+                <pre class="brief-preview-pre mb-0" id="briefPreviewPre">{{ copy_payload.brief }}</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Safe server-rendered JSON payload -->
+<script type="application/json" id="rtiData">
+{{ {
+  "analysisId": analysis.id,
+  "saveUrl": url_for('save_analysis', analysis_id=analysis.id),
+  "deliverablesApiUrl": url_for('update_deliverable_api', analysis_id=analysis.id),
+  "copyPayload": copy_payload,
+  "requirementCodes": analysis.requirements | map(attribute='requirement_code') | list
+} | tojson }}
+</script>
+{% endblock %}
+
+{% block scripts_extra %}
+<script type="module" src="{{ url_for('static', filename='js/review-checks.mjs', v='4-' ~ asset_v) }}"></script>
+{% endblock %}
+
+{% block dialogs %}
+<aside class="offcanvas offcanvas-end" tabindex="-1" id="reviewChecks" aria-labelledby="checksTitle"
+       data-history="{{ url_for('analysis_history', analysis_id=analysis.id, format='json') }}">
+  <div class="offcanvas-header">
+    <h2 class="offcanvas-title" id="checksTitle">Review checks</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close review checks"></button>
+  </div>
+  <div class="offcanvas-body">
+    <p id="checksSummary" role="status"></p>
+    <div id="checksResults"></div>
+    <p class="checks-note">These checks use saved versions only. Review the flagged items before sharing your brief. Your approvals and exports stay unchanged.</p>
+  </div>
+</aside>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal fade" id="deleteAnalysisModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-6 fw-semibold text-bright">Delete this project brief?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body small text-secondary">
+        This permanently removes <strong class="text-bright">{{ analysis.project_name }}</strong> along with all requirements,
+        clarification questions, deliverables, and version snapshots.
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <form method="POST" action="{{ url_for('remove_analysis', analysis_id=analysis.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <button type="submit" class="btn btn-sm btn-danger">Delete permanently</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

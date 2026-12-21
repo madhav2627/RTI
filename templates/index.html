@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Workspace – {{ app_name }}{% endblock %}
+{% block meta_description %}Paste a customer project request and turn it into confirmed, unclear, and missing requirements linked verbatim to the original wording.{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex" />{% endblock %}
+{% block body_attrs %}data-page="index" data-min-len="{{ min_request_length }}" data-max-len="{{ max_request_length }}"{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css', v=asset_v) }}">
+{% endblock %}
+{% macro icon(path, size=18) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>
+{%- endmacro %}
+{% block content %}
+<div class="studio">
+  <div class="studio-heading">
+    <h1>What are we <span>building?</span></h1>
+    <p>Turn a client message into a clear project brief.</p>
+  </div>
+  {% if deleted %}
+  <div class="alert alert-success alert-dismissible fade show surface-alert mb-3" role="status">
+    The project analysis has been permanently deleted.
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+  {% endif %}
+
+  <div
+    id="formErrorBanner"
+    class="alert alert-danger surface-alert mb-3 {% if not error_message %}d-none{% endif %}"
+    role="alert"
+    tabindex="-1"
+  >
+    <div class="fw-semibold mb-1">Could not analyse request</div>
+    <div id="formErrorText">{{ error_message or '' }}</div>
+  </div>
+
+  <!-- Hidden form target for secondary sample-brief button inside main form controls -->
+  <form id="sampleBriefForm" method="POST" action="{{ url_for('analyse_sample') }}" class="d-none">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+  </form>
+
+
+  <form id="analyseForm" class="editor" method="POST" action="{{ url_for('analyse') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="editor-title">
+      {{ icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z') }}
+      <input type="text" id="projectName" aria-label="Project name (optional)" name="project_name" maxlength="120" value="{{ form_project_name }}" placeholder="Project name (optional)" autocomplete="off">
+      <span id="charCounter">0 / {{ "{:,}".format(max_request_length) }}</span>
+    </div>
+    <textarea id="customerRequest" aria-label="Original customer request" name="customer_request" rows="5"
+      maxlength="{{ max_request_length }}" required aria-describedby="privacyHint"
+      placeholder="Paste a client message, email or meeting notes here&hellip;">{{ form_customer_request }}</textarea>
+    <div class="editor-tools">
+      <input id="textFile" type="file" hidden accept=".txt,.md,text/plain,text/markdown">
+      <button type="button" class="tool" id="importText" aria-label="Import text or Markdown file" title="Import .txt or .md">
+        {{ icon('M21 11 12 20a6 6 0 0 1-8.5-8.5l9-9A4 4 0 0 1 18 8l-9 9a2 2 0 0 1-3-3l8-8') }}
+        <span>Import</span>
+      </button>
+      <div class="dropdown">
+        <button type="button" class="tool" data-bs-toggle="dropdown" aria-expanded="false">
+          {{ icon('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',16) }}
+          Examples {{ icon('m6 9 6 6 6-6',14) }}
+        </button>
+        <div class="dropdown-menu">
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  data-sample-name="Food Delivery App"
+                  data-sample-text="Build a delivery application where users can order food and track delivery."
+                >
+                  Food delivery
+                </button>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  data-sample-name="Online Bookstore"
+                  data-sample-text="Create an online bookstore. Users can register, log in, browse books, search by title, add books to the cart, pay using UPI and receive email order confirmation. Admins can add, edit and remove books."
+                >
+                  Online bookstore
+                </button>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  data-sample-name="Business Website"
+                  data-sample-text="Create a website for my business."
+                >
+                  Business website
+                </button>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  data-sample-name="Member Portal Access"
+                  data-sample-text="Make the website public, but only registered users should be able to access any page."
+                >
+                  Member portal
+                </button>
+        </div>
+      </div>
+      <button type="button" id="undoInsert" class="tool" hidden aria-label="Undo insert" title="Undo insert">{{ icon('M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6v2') }}</button>
+      <button type="submit" id="analyseBtn" class="studio-action" {% if not gemini_configured %}hidden disabled{% endif %}>
+        <span class="btn-label">Analyse {{ icon('M5 12h14m-6-6 6 6-6 6') }}</span>
+        <span class="btn-loading d-none"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Analysing</span>
+      </button>
+      {% if not gemini_configured %}
+      <button type="submit" form="sampleBriefForm" id="openSampleBtn" class="studio-action">
+        Open sample brief {{ icon('M5 12h14m-6-6 6 6-6 6') }}
+      </button>
+      {% endif %}
+    </div>
+    <div id="analyseProgressWrap" class="mt-3 d-none">
+      <div class="rti-progress-track mb-2"><div class="rti-progress-indeterminate"></div></div>
+      <div class="small text-secondary d-flex justify-content-between">
+        <span role="status" id="analyseStatusHint"></span>
+        <span id="elapsedTime" role="timer"></span>
+      </div>
+      <div class="small mt-2 d-none" id="analyseSlowHint" role="status">Still working. You can wait or
+        <button type="submit" form="sampleBriefForm" class="rti-text-link-btn">open the sample brief</button>.
+      </div>
+    </div>
+  </form>
+  <div class="studio-meta" id="privacyHint">
+    <button type="button" data-bs-toggle="collapse" data-bs-target="#privacy" aria-expanded="false" aria-controls="privacy">
+      {{ icon('M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5',16) }} Privacy notice
+    </button>
+    <button type="submit" form="analyseForm" id="manualBtn" formaction="{{ url_for('manual_brief') }}">Create manually without AI</button>
+    {% if gemini_configured %}
+    <button type="submit" form="sampleBriefForm" id="openSampleBtn">Open sample brief {{ icon('M6 18 18 6M7 6h11v11',16) }}</button>
+    {% else %}
+    <span id="rti-status-banner" role="status">Demo mode &middot; Live analysis unavailable</span>
+    {% endif %}
+  </div>
+  <div class="collapse" id="privacy"><p>Live analysis sends your text to Google Gemini. Remove secrets and confidential details first. Briefs are linked to this browser and may be lost on server restart. You can delete them in Saved Briefs.</p></div>
+  {% if recent_analyses %}
+  <section class="recent-briefs">
+    <h2>Recent briefs</h2>
+    <a href="{{ url_for('saved_analyses') }}">View all {{ icon('M5 12h14m-6-6 6 6-6 6',15) }}</a>
+    {% for item in recent_analyses[:3] %}
+    <a class="brief-line" href="{{ url_for('view_analysis', analysis_id=item.id) }}">
+      {{ icon('M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4') }}
+      <span class="text-truncate">{{ item.project_name }}</span>
+      <small>v{{ item.current_version }}</small>{{ icon('m9 6 6 6-6 6',15) }}
+    </a>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

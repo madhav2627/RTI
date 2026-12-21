@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: rti
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app -c gunicorn.conf.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_MODEL_FALLBACKS
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      # Note: on Render's free plan, /tmp is temporary and resets on restart/redeploy.
+      # Attach a persistent disk and point DATABASE_PATH there for durable storage.
+      - key: DATABASE_PATH
+        value: /tmp/rti.db
+      - key: RATELIMIT_ANALYSE
+        value: "8 per hour;2 per minute"
+      - key: FLASK_DEBUG
+        value: "false"

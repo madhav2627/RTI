@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ app_name }} – {{ app_subtitle }}{% endblock %}</title>
+  <meta name="description" content="{% block meta_description %}Convert vague customer project requests into clear, structured, verbatim-traceable requirements, clarification questions, deliverables checklists, and PDF briefs.{% endblock %}" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  {% block meta_robots %}{% endblock %}
+  <meta property="og:title" content="{% block og_title %}{{ self.title() }}{% endblock %}" />
+  <meta property="og:description" content="{% block og_description %}{{ self.meta_description() }}{% endblock %}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="{{ url_for('static', filename='images/background.jpeg', _external=True) }}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{{ self.title() }}" />
+  <meta name="twitter:description" content="{{ self.meta_description() }}" />
+  <meta name="twitter:image" content="{{ url_for('static', filename='images/background.jpeg', _external=True) }}" />
+
+  <link
+    rel="icon"
+    type="image/png"
+    href="{{ url_for('static', filename='images/rti-logo.png', v="16-" ~ asset_v) }}"
+  />
+  <link rel="preload" href="{{ url_for('static', filename='css/jakarta.woff2') }}" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css', v="16-" ~ asset_v) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css', v="16-" ~ asset_v) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v="16-" ~ asset_v) }}" />
+  {% block head_extra %}{% endblock %}
+</head>
+<body class="rti-ambient-page d-flex flex-column min-vh-100" {% block body_attrs %}{% endblock %}>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="rti-header">
+    <nav class="rti-header-inner" aria-label="Primary navigation">
+      <div class="d-flex align-items-center gap-2">
+        <a class="rti-brand" href="{{ url_for('landing') }}">
+          <img class="rti-brand-logo" src="{{ url_for('static', filename='images/rti-logo.png', v="16-" ~ asset_v) }}" alt="" width="34" height="34" />
+          <span class="rti-brand-wordmark">RTI</span>
+        </a>
+        {% if request.endpoint not in ("index", "view_analysis") %}
+        <span class="rti-brand-divider d-none d-md-inline" aria-hidden="true">/</span>
+        <span class="rti-brand-context d-none d-md-inline">{{ app_subtitle }}</span>
+        {% endif %}
+      </div>
+
+      <button
+        type="button"
+        class="rti-burger"
+        id="rtiMenuToggle"
+        aria-expanded="false"
+        aria-controls="rtiNavMenu"
+        aria-label="Toggle navigation menu"
+      >
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <path d="M2.5 5H15.5M2.5 9H15.5M2.5 13H15.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <div class="rti-nav-menu" id="rtiNavMenu">
+        {% if request.endpoint != 'view_analysis' %}
+        <a class="rti-nav-item" href="{{ url_for('landing') }}">Home</a>
+        <a
+          class="rti-nav-item {% if request.endpoint == 'index' %}active{% endif %}"
+          href="{{ url_for('index') }}"
+        >
+          Workspace
+        </a>
+        {% endif %}
+        <a
+          class="rti-nav-item {% if request.endpoint == 'saved_analyses' %}active{% endif %}"
+          href="{{ url_for('saved_analyses') }}"
+        >
+          Saved Briefs
+        </a>
+        {% if request.endpoint != 'index' %}
+        <a class="rti-nav-pill-btn" href="{{ url_for('index') }}">New Brief <span aria-hidden="true">&rarr;</span></a>
+        {% endif %}
+      </div>
+    </nav>
+  </header>
+
+  <main id="main" class="flex-grow-1" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+  {% block dialogs %}{% endblock %}
+
+  {% if request.endpoint not in ("index", "view_analysis") %}
+  <footer class="rti-footer mt-auto">
+    <div><strong>RTI</strong> &middot; Requirement Traceability Intelligence &middot; Team Arrow</div>
+    <nav class="rti-footer-links" aria-label="Footer navigation">
+      <a href="{{ url_for('landing') }}">Home</a>
+      <a href="{{ url_for('index') }}">Workspace</a>
+      <a href="{{ url_for('saved_analyses') }}">Saved Briefs</a>
+    </nav>
+    <div>AI suggests. Humans review and approve.</div>
+  </footer>
+  {% endif %}
+
+  <!-- Toast feedback container -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v="16-" ~ asset_v) }}" defer></script>
+  {% if request.endpoint in ('index', 'landing') %}
+  <script src="{{ url_for('static', filename='js/gsap.min.js', v=asset_v) }}" defer></script>
+  {% endif %}
+  <script src="{{ url_for('static', filename='js/effects.js', v="16-" ~ asset_v) }}" defer></script>
+  <script src="{{ url_for('static', filename='js/script.js', v="16-" ~ asset_v) }}" defer></script>
+  {% block scripts_extra %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Saved Briefs – {{ app_name }}{% endblock %}
+{% block meta_description %}Open, review, export, or delete project briefs saved in this browser.{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex" />{% endblock %}
+{% block body_attrs %}data-page="saved"{% endblock %}
+
+{% block content %}
+<div class="rti-page-shell">
+  <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-4 rti-enter">
+    <div>
+      <span class="eyebrow-label">SQLite Workspace</span>
+      <h1 class="page-title mt-1 mb-1">Saved Project Briefs</h1>
+      <p class="page-subtitle mb-1">Reopen previous analyses, review version history, export PDFs, or remove records.</p>
+      <p class="small text-secondary mb-0">
+        Briefs are saved for this browser only. Clearing cookies or switching devices will not show them.
+      </p>
+    </div>
+    {% if analyses %}
+    <a href="{{ url_for('index') }}" class="btn btn-rti-primary px-4 py-2">New Analysis <span aria-hidden="true">&rarr;</span></a>
+    {% endif %}
+  </div>
+
+  {% if analyses %}
+  <div class="row g-3 rti-enter rti-enter-delay-1">
+    {% for item in analyses %}
+    <div class="col-md-6 col-xl-4">
+      <article class="card surface-card saved-brief-card rti-spotlight h-100">
+        <div class="card-body p-3 p-md-4 d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <h2 class="h6 fw-medium text-bright mb-0 min-w-0">
+              <a
+                href="{{ url_for('view_analysis', analysis_id=item.id) }}"
+                class="text-bright text-decoration-none stretched-link"
+              >
+                {{ item.project_name }}
+              </a>
+            </h2>
+            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+              {% if item.model_used == 'sample-data' %}
+              <span class="status-pill pill-sample">Sample</span>
+              {% endif %}
+              <span class="badge-version">v{{ item.current_version }}</span>
+            </div>
+          </div>
+
+          <p class="small text-secondary mb-3 flex-grow-1">{{ item.request_snippet }}</p>
+
+          <div class="d-flex flex-wrap gap-1 mb-3">
+            <span class="status-pill pill-confirmed">{{ item.confirmed_count }} Confirmed</span>
+            <span class="status-pill pill-unclear">{{ item.unclear_count }} Unclear</span>
+            <span class="status-pill pill-missing">{{ item.missing_count }} Missing</span>
+          </div>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top">
+            <span
+              class="small text-secondary js-relative-time"
+              data-timestamp="{{ item.updated_at }}"
+              title="{{ item.updated_at }}"
+            >
+              {{ item.updated_at }}
+            </span>
+
+            <div class="saved-brief-actions d-flex flex-wrap gap-1">
+              <a href="{{ url_for('analysis_history', analysis_id=item.id) }}" class="btn btn-sm btn-outline-secondary px-2">History</a>
+              <form method="POST" action="{{ url_for('export_analysis_pdf', analysis_id=item.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn btn-sm btn-outline-secondary px-2">PDF</button>
+              </form>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-danger px-2"
+                data-bs-toggle="modal"
+                data-bs-target="#deleteModal{{ item.id }}"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Confirmation Modals outside cards so stretched-link never intercepts clicks -->
+  {% for item in analyses %}
+  <div class="modal fade text-start" id="deleteModal{{ item.id }}" tabindex="-1" aria-labelledby="deleteModalLabel{{ item.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-6 fw-semibold text-bright" id="deleteModalLabel{{ item.id }}">Delete saved brief?</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small text-secondary">
+          This will permanently delete <strong class="text-bright">{{ item.project_name }}</strong>, including all requirements,
+          clarification questions, deliverables, and version snapshots.
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <form method="POST" action="{{ url_for('remove_analysis', analysis_id=item.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="btn btn-sm btn-danger">Delete permanently</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  {% else %}
+  <div class="card surface-card rti-spotlight rti-enter rti-enter-delay-1">
+    <div class="card-body py-5 px-3 text-center">
+      <h2 class="h5 fw-medium text-bright mb-2">No saved briefs yet</h2>
+      <p class="text-secondary mb-4">Paste a customer project request in the workspace, or explore a ready-made sample brief.</p>
+      <div class="d-flex flex-wrap justify-content-center gap-2">
+        <a href="{{ url_for('index') }}" class="btn btn-rti-primary px-4 py-2">Analyse a Request <span aria-hidden="true">&rarr;</span></a>
+        <form method="POST" action="{{ url_for('analyse_sample') }}" class="rti-inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <button type="submit" class="btn btn-rti-ghost px-4 py-2">Open sample brief</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

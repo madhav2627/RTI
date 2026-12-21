@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Version history – {{ app_name }}{% endblock %}
+{% block meta_description %}Review saved version snapshots for {{ analysis.project_name }}.{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex" />{% endblock %}
+{% block body_attrs %}data-page="history"{% endblock %}
+
+{% block content %}
+<div class="rti-page-shell">
+  <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4 rti-enter">
+    <div>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <a href="{{ url_for('view_analysis', analysis_id=analysis.id) }}" class="small rti-link-accent">&larr; Back to brief</a>
+        <span class="text-secondary">&middot;</span>
+        <span class="badge-version">Current: v{{ analysis.current_version }}</span>
+      </div>
+      <h1 class="page-title mb-1">Version History</h1>
+      <p class="page-subtitle mb-0">{{ analysis.project_name }} &middot; Every manual save preserves the previous snapshot.</p>
+    </div>
+    <a href="{{ url_for('view_analysis', analysis_id=analysis.id) }}" class="btn btn-rti-primary px-4 py-2">Open Current Workspace</a>
+  </div>
+
+  {% if versions %}
+  <div class="history-timeline">
+    {% for v in versions %}
+    {% set snap = v.snapshot %}
+    {% set reqs = snap.get('requirements', []) %}
+    {% set qs = snap.get('clarification_questions', []) %}
+    {% set dels = snap.get('deliverables', []) %}
+    <div class="card surface-card mb-3 rti-spotlight">
+      <div class="card-header surface-card-header d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="badge-version {% if v.version_number == analysis.current_version %}badge-version-active{% endif %}">
+            v{{ v.version_number }}
+          </span>
+          <h2 class="fs-6 fw-medium text-bright mb-0">{{ v.change_summary }}</h2>
+          {% if v.version_number == analysis.current_version %}
+          <span class="status-pill pill-confirmed">Latest</span>
+          {% endif %}
+        </div>
+        <span class="small text-secondary text-nowrap">{{ v.created_at }}</span>
+      </div>
+      <div class="card-body p-3 p-md-4">
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <span class="status-pill pill-neutral">{{ reqs | length }} requirements</span>
+          <span class="status-pill pill-neutral">{{ dels | length }} deliverables</span>
+          <span class="status-pill pill-neutral">{{ qs | length }} questions</span>
+        </div>
+
+        {% if snap.edited_by or snap.change_source %}
+        <p class="small">{{ snap.edited_by or 'Unnamed reviewer' }}{% if snap.change_source %} &middot; {{ snap.change_source }}{% endif %}</p>
+        {% endif %}
+        {% if not loop.last %}
+        {% set prior = versions[loop.index].snapshot.requirements %}
+        <details class="mb-3 small">
+          <summary class="rti-link-accent">Compare requirements with v{{ versions[loop.index].version_number }}</summary>
+          {% set diff = namespace(found=false) %}
+          {% for r in reqs %}
+            {% set old = prior | selectattr("requirement_code", "equalto", r.requirement_code) | first %}
+            {% if not old %}
+              {% set diff.found = true %}
+              <p class="mt-2">{{ r.requirement_code }} &middot; Added {{ r.title }}</p>
+            {% else %}
+              {% for field, label in [('title','Title'),('description','Scope'),('classification','Class'),('clarification_status','Clarification'),('approval_status','Decision'),('approver_name','Reviewer'),('approval_notes','Decision notes'),('possible_interpretations','Interpretations')] %}
+                {% if old.get(field) != r.get(field) %}
+                  {% set diff.found = true %}
+                  <div class="border-start ps-3 my-3 text-break">
+                    <strong>{{ r.requirement_code }} &middot; {{ label }}</strong>
+                    <div class="text-secondary">Before &middot; {{ old.get(field) or 'None' }}</div>
+                    <div>After &middot; {{ r.get(field) or 'None' }}</div>
+                  </div>
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+          {% endfor %}
+          {% if not diff.found %}<p class="mt-2">No requirement changes in this version.</p>{% endif %}
+        </details>
+        {% endif %}
+        <button
+          class="btn btn-sm btn-rti-outline px-3"
+          type="button"
+          data-bs-toggle="collapse"
+          data-bs-target="#snapshot{{ v.version_number }}"
+          data-snapshot-toggle="true"
+          aria-expanded="{% if loop.first %}true{% else %}false{% endif %}"
+          aria-controls="snapshot{{ v.version_number }}"
+        >
+          {% if loop.first %}Hide snapshot details{% else %}Inspect snapshot details{% endif %}
+        </button>
+
+        <div class="collapse {% if loop.first %}show{% endif %} mt-3" id="snapshot{{ v.version_number }}">
+          <div class="snapshot-box p-3">
+            <div class="mb-3">
+              <div class="small fw-semibold text-uppercase text-secondary mb-1">Project Overview</div>
+              <div class="small text-bright">{{ snap.get('project_summary') or '—' }}</div>
+            </div>
+
+            {% if reqs %}
+            <div class="mb-3">
+              <div class="small fw-semibold text-uppercase text-secondary mb-2">Requirements Snapshot</div>
+              <div class="table-responsive">
+                <table class="table table-sm mb-0 small">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Requirement</th>
+                      <th>Class</th>
+                      <th>Clarification</th>
+                      <th>Approval</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for r in reqs %}
+                    <tr>
+                      <td class="font-monospace text-nowrap">{{ r.requirement_code }}</td>
+                      <td>
+                        <div class="fw-medium text-bright">{{ r.title }}</div>
+                        <div class="text-secondary">{{ r.description }}</div>
+                      </td>
+                      <td>
+                        <span class="status-pill pill-{{ r.classification | lower }}">{{ r.classification | title }}</span>
+                      </td>
+                      <td>{{ r.clarification_status }}</td>
+                      <td>{{ r.approval_status }}
+                        <div>{{ r.approver_name }} {{ r.decision_date }}</div>
+                        <div>{{ r.approval_notes }}</div>
+                      </td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {% endif %}
+
+            {% if qs %}
+            <div class="mb-3">
+              <div class="small fw-semibold text-uppercase text-secondary mb-1">Clarification Questions</div>
+              <ul class="small mb-0 ps-3">
+                {% for q in qs %}
+                <li class="mb-1 text-break">
+                  {% if q.requirement_code %}<code>{{ q.requirement_code }}</code> {% endif %}
+                  {{ q.question }}
+                  {% if q.response %}
+                  <span class="text-confirmed">&mdash; Response: &ldquo;{{ q.response }}&rdquo; {{ q.recorded_by }} {{ q.response_date }}</span>
+                  {% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+
+            {% if dels %}
+            <div>
+              <div class="small fw-semibold text-uppercase text-secondary mb-1">Deliverables</div>
+              <ul class="small mb-0 ps-3">
+                {% for d in dels %}
+                <li class="mb-1 text-break">
+                  {% if d.completed %}[x]{% else %}[ ]{% endif %} {{ d.description }}
+                  {% if d.requirement_code %}<code>{{ d.requirement_code }}</code>{% endif %}
+                  <span class="text-secondary">({{ d.status }})</span>
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card surface-card">
+    <div class="card-body py-5 text-center text-secondary">No version snapshots found.</div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

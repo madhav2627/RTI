@@ -1,0 +1,41 @@
+# Environment & Secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Local SQLite database files
+data/*.db
+data/*.db-journal
+data/*.db-shm
+data/*.db-wal
+*.sqlite3
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Runtime data and local submission materials
+/data/
+*.db
+*.db-*
+/audit/*.pdf
+/Requirement_Traceability_Intelligence.pdf
+/WhatsApp Image*.jpeg
+/background.jpeg
+/about.md
+/audit/RTI-feature-audit.md
