@@ -2,6 +2,10 @@
 
 > **Understand the request. Trace every requirement. Confirm before you build.**
 
+**[Open the live demo](https://rti-team-arrow.onrender.com/)** · **[Read the project proposal (PDF)](docs/Requirement_Traceability_Intelligence.pdf)**
+
+[![RTI landing page with options to open the workspace or try a sample brief](docs/rti-landing.png)](https://rti-team-arrow.onrender.com/)
+
 Built by **Team Arrow** for **CodeWarriors India 2026 – Round 2** (formerly prototyped under the working name *BriefReady*).
 
 RTI (Requirement Traceability Intelligence) is an AI-powered web application that converts vague, informal, and incomplete customer project requests into clear, structured, editable, traceable, and reviewable project requirements.
