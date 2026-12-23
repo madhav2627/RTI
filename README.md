@@ -2,9 +2,9 @@
 
 > **Understand the request. Trace every requirement. Confirm before you build.**
 
-**[Open the live demo](https://rti-team-arrow.onrender.com/)** · **[Read the project proposal (PDF)](docs/Requirement_Traceability_Intelligence.pdf)**
+**[Open the live demo](https://rti-team-arrow.vercel.app/)** · **[Read the project proposal (PDF)](docs/Requirement_Traceability_Intelligence.pdf)**
 
-[![RTI landing page with options to open the workspace or try a sample brief](docs/rti-landing.png)](https://rti-team-arrow.onrender.com/)
+[![RTI landing page with options to open the workspace or try a sample brief](docs/rti-landing.png)](https://rti-team-arrow.vercel.app/)
 
 Built by **Team Arrow** for **CodeWarriors India 2026 – Round 2** (formerly prototyped under the working name *BriefReady*).
 
