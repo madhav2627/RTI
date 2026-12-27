@@ -2,6 +2,8 @@
 
 **Team Arrow · CodeWarriors India 2026 · Round 3**
 
+[![RTI homepage — click to open the live website](docs/rti-homepage-round3.png)](https://rti-team-arrow.vercel.app/)
+
 [Open the product](https://rti-team-arrow.vercel.app/) · [Workspace](https://rti-team-arrow.vercel.app/workspace) · [Final product PDF](docs/RTI-Round-3.pdf) · [Round 2 proposal](docs/Requirement_Traceability_Intelligence.pdf)
 
 A customer asks for a public store, then says every page should require login. RTI keeps both statements visible, asks what the customer meant and records the decision alongside the affected work. Freelancers and small teams can take a message from intake to a reviewed scope and PDF handoff.
