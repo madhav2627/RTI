@@ -32,11 +32,13 @@ TEAM = "/analysis/1/team"
 def test_direct_demo_entry(site):
     judge = site.test_client()
     landing = judge.get("/").data
-    assert b"Judge demo" in landing
-    csrf = re.search(rb'name="csrf_token" value="([^"]+)"', landing)[1].decode()
-    response = judge.post("/account", data=dict(action="demo", start="brief", csrf_token=csrf))
-    assert response.location == "/analysis/1"
-    page = judge.get(response.location).data
+    assert b"Judge demo" not in landing and b"judge-launch" not in landing
+    account = judge.get("/account").data
+    assert b"Use demo account" in account
+    csrf = re.search(rb'name="csrf_token" value="([^"]+)"', account)[1].decode()
+    response = judge.post("/account", data=dict(action="demo", csrf_token=csrf))
+    assert response.location == TEAM
+    page = judge.get("/analysis/1").data
     assert b"Team dashboard" in page and b"Share with client" in page
     assert b"Judge demo" in judge.get(TEAM).data
     assert b'button class="judge-launch"' not in judge.get("/").data

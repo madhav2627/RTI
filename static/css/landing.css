@@ -79,8 +79,6 @@ h1 em, h2 em {
 .hero-primary span { font-size: 1.3em; }
 .hero-actions button { gap: .55rem; }
 .hero-actions { flex-wrap: wrap; }
-.hero-actions .judge-launch { background: #c6afff; border-color: #e8ddff; color: #1d1135; }
-.hero-actions .judge-launch:hover { background: #dfd1ff; }
 .hero-primary:hover { transform: translateY(-2px); background: white; }
 .hero-actions button:hover,.explore:hover,.scenario-picker button:hover {
   background-color: #382256;

@@ -63,13 +63,6 @@
         <p>Trace requirements to your client&rsquo;s exact words.<br> Spot gaps and ask the right questions before you build.</p>
         <div class="hero-actions">
           <a class="hero-primary" href="{{ url_for('index') }}">Open workspace <span aria-hidden="true">&rarr;</span></a>
-          {% if not g.user %}
-          <form method="post" action="{{ url_for('account') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="start" value="brief">
-            <button class="judge-launch" name="action" value="demo">Judge demo <span aria-hidden="true">→</span></button>
-          </form>
-          {% endif %}
           <form method="POST" action="{{ url_for('analyse_sample') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit">
@@ -179,7 +172,7 @@
             </button>
           </h3>
           <div id="faqAccount" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
-            <div class="accordion-body">No. Open the workspace directly or try a sample brief. Choose Judge demo to explore a populated project with team assignments and client sharing in one click.</div>
+            <div class="accordion-body">No. Open the workspace directly or try a sample brief. For a project with team assignments, select Use demo account on the <a href="{{ url_for('account') }}">Account page</a>.</div>
           </div>
         </div>
       </div>

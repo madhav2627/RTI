@@ -8,9 +8,9 @@ A customer asks for a public store, then says every page should require login. R
 
 ## Evaluate in five minutes
 
-Choose **Judge demo** on the homepage. No registration, OTP or API key is needed. The demo opens a sample clothing store with eight requirements, two sample teammates and four assignments. Each browser profile gets its own copy. The same profile reopens its existing copy while its cookie and server data persist.
+Choose **Try sample brief** on the homepage to explore a brief without registration, OTP or an API key.
 
-Alternatively, open [Account](https://rti-team-arrow.vercel.app/account) and select **Use demo account** or sign in as `judge.demo` with password `ArrowDemo26!`. These public demo credentials open the browser’s demo dashboard. Guest briefs stay separate.
+For the full team demo, open [Account](https://rti-team-arrow.vercel.app/account) and select **Use demo account** or sign in as `judge.demo` with password `ArrowDemo26!`. Each browser profile gets a separate clothing store project with eight requirements, two sample teammates and four assignments. Select **Edit brief** on the dashboard to begin.
 
 1. **Find the conflict.** In the brief, select REQ-004 and follow the source highlights. Compare public browsing with mandatory login.
 2. **Trace the impact.** Select **View dependency map**. REQ-004 affects the product catalog, shopping cart and payment integration. Follow a node or filter by risk.
