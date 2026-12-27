@@ -1,0 +1,124 @@
+.hub {width:min(1140px,92%);margin:3rem auto;color:#f4f6fa;overflow-wrap:anywhere}
+.hub-grid {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr);gap:24px;margin-top:24px}
+.hub-grid.single,.account-panel {display:block;max-width:740px}
+.account-panel {margin:auto}
+.hub section,.project-row {display:block;border:1px solid #ffffff24;background:#101217ed;border-radius:16px;padding:clamp(16px,3vw,26px);margin-bottom:16px}
+.hub h1 {font-size:clamp(26px,4vw,42px);letter-spacing:-.04em;margin:12px 0}
+.hub h2 {font-size:19px;margin:26px 0 16px}
+.hub section h2 {margin-top:0}
+.hub h3 {font-size:17px;line-height:1.5;margin:10px 0}
+.hub p,.signal {color:#c3c8d2;font-size:14px;line-height:1.7;white-space:pre-line;margin-bottom:8px}
+.hub small,.hub a,.hub summary {color:#a3dfd1;font-size:14px}
+.hub form:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px}
+.hub .form-control,.hub .form-select {background-color:#080b10;color:white;border:1px solid #39404a;border-radius:9px;font-size:14px;padding:11px}
+.hub select,.hub input[name=name] {flex:1 1 150px;min-width:0}
+.hub button {background:#242931;border:1px solid #ffffff26;padding:10px 16px;border-radius:10px;color:white;font-size:14px}
+.hub button.primary {background:#cbf3e8;color:#10251f;font-weight:700}
+.hub button:hover,.hub a:hover {filter:brightness(1.25)}
+.hub article,.signal {padding:14px 0;border-top:1px solid #ffffff20;margin-top:12px;font-size:14px}
+.hub time {font-size:12px;color:#a7b0be}
+.hub label {width:100%;font-size:14px;margin-bottom:10px}
+.project-row small {float:right}
+@media(max-width:800px){.hub-grid{display:flex;flex-direction:column}.hub-grid aside{order:-1}.hub{margin-top:24px}}
+
+.hub#shareDialog {margin:auto;padding:0;width:min(94vw,510px);max-height:90dvh;border:1px solid #454255;border-radius:20px;background:#101217;color:#f4f6fa}
+#shareDialog::backdrop {background:#04040cbb;backdrop-filter:blur(5px)}
+#shareDialog .close-share {position:absolute;top:12px;right:12px;line-height:1;padding:6px 10px;font-size:20px}
+#shareDialog .share-panel {margin:0;border:0;padding:30px 24px}
+#sharePanel:not(:has(section)) {padding:60px 24px}
+.hub .share-panel h2 {padding-right:30px}
+.hub .share-panel select,.hub #shareLink {margin-top:8px}
+.hub .link-state {border-radius:9px;padding:12px;background:#15322e;color:#a3efda;font-size:13px;margin:16px 0}
+.hub .link-state.inactive {background:#222431;color:#cdcbd7}
+.hub .revoke {color:#ffb5b5}
+.hub .local-note {color:#ffda9c;margin-top:12px}
+.share-tools {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.client-page {max-width:800px}
+.client-page .hub-grid.single {max-width:100%}
+.client-page :is(section,h2) {scroll-margin-top:100px}
+.review-progress {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:24px 0}
+.review-progress a {display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:18px;border-radius:15px;border:1px solid #ffffff25;background:#18172a;text-decoration:none}
+.review-progress a:hover {border-color:#bda7fd}
+.review-progress strong {font-size:24px;color:white}
+.review-progress progress {width:100%;height:9px;accent-color:#9de5d2}
+@media(max-width:480px){.review-progress a{padding:12px;font-size:13px}.client-page .primary{width:100%}}
+
+.hub .dependency-map {margin-top:22px;background:#11121c}
+.map-head,#riskFilters,.map-chain {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.map-head {justify-content:space-between;margin-bottom:18px}
+.hub .map-head h2 {margin:0}
+.hub .risk {font-size:12px;font-weight:700;border-radius:8px;padding:5px 10px;background:#ffffff08;color:#ddd9f2}
+.hub .High {color:#ffabae;background:#41232f}
+.hub .Medium {color:#ffd292;background:#392e20}
+.hub .Low {color:#a7e9d7;background:#15322e}
+#riskFilters [aria-pressed=true] {outline:2px solid currentColor;outline-offset:1px}
+#riskFilters button:disabled {opacity:.55}
+.map-flow {display:flex;gap:6%;position:relative;align-items:center;padding:24px 0}
+.map-flow svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;stroke:#ac98e8;fill:none;stroke-width:1.8}
+.map-column {flex:1;min-width:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.hub .map-column h3 {margin:0;font-size:13px;color:#bcb9d2}
+.hub .map-node,.hub .empty-map {display:grid;justify-items:start;gap:8px;min-width:0;width:100%;text-align:left;padding:15px;margin:0;border:1px solid #494559;background:#1b1c29;color:white;border-radius:13px;text-decoration:none}
+.hub .map-node strong {overflow-wrap:anywhere;max-width:100%}
+.hub .selected-node,.hub .map-node:hover {background:#29223e;border-color:#bba2fc}
+.hub .map-node small {font-size:12px;color:#d4c4ff}
+.hub .empty-map {border-style:dashed;color:#b1aec0;background:transparent}
+.map-summary {border-left:3px solid #baa2ff;padding-left:16px;margin-bottom:16px}
+.map-chain {margin:14px 0}
+.hub .map-chain .map-node {width:auto;flex:1 1 180px}
+.dependency-map details {padding:12px 0;border-top:1px solid #ffffff20}
+.dependency-map details p {margin-top:10px}
+@media(max-width:700px){
+  .map-flow {flex-direction:column;align-items:stretch;gap:18px;padding-left:24px}
+  .hub .map-node {padding:12px}
+}
+
+.hub :is(section,h2) {scroll-margin-top:100px}
+.hub .team-panel {margin-top:24px;background:linear-gradient(135deg,#221d35,#11121c 70%);border-color:#544573}
+.team-title,.team-title nav,.work-filters,.work-row,.member-profile summary {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.team-title,.work-row {justify-content:space-between}
+.hub .team-title h2 {margin:0;font-size:21px}
+.team-stats,.member-grid {display:grid;gap:12px;margin:20px 0}
+.team-stats {grid-template-columns:repeat(4,1fr)}
+.team-stats div {display:grid;gap:6px;background:#ffffff08;border:1px solid #ffffff17;border-radius:12px;padding:16px}
+.team-stats span,.member-profile summary,.work-row span {font-size:13px;color:#c7c5d4}
+.team-stats strong {font-size:24px;color:#d5c4ff}
+.team-stats div:last-child strong {color:#a3efda}
+.member-grid {grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));align-items:start}
+.member-profile {border-radius:12px;background:#11121c;border:1px solid #ffffff24;padding:14px}
+.hub .member-profile summary {flex-wrap:nowrap;color:#c7c5d4;list-style:none}
+.member-profile summary strong {color:white;font-size:15px}
+.member-profile[open] summary {margin-bottom:14px}
+.avatar {background:#d0baff;color:#24153d;border-radius:50%;font-weight:750;display:grid;place-items:center;flex:0 0 42px;height:42px}
+.chevron {margin-left:auto;font-size:18px}
+.member-task {display:block;padding:8px 0;border-top:1px solid #ffffff15}
+.hub .add-member {margin-bottom:10px}
+.hub .add-member input {flex:2 1 210px;min-width:0}
+.guest-team {padding:12px 0}
+.work-row:not([hidden]) {border-top:1px solid #ffffff20;padding:14px 0}
+#workload .team-title {margin-bottom:18px}
+.work-row>div {flex:1 1 290px}
+.hub .work-row form {margin:0;flex:0 1 420px}
+.hub .work-row select {max-width:100%;padding:9px 30px 9px 12px}
+.hub .work-row small {font-size:12px;color:#bcb9d2}
+.hub .work-filters button {padding:6px 12px}
+.work-filters button[aria-pressed=true] {color:#201238;background:#d1bbff;font-weight:700}
+@media(max-width:650px){
+  .team-stats {grid-template-columns:repeat(2,1fr)}
+  .team-stats div {padding:12px}
+  .work-filters {gap:5px}
+  .hub .work-filters button {font-size:12px;padding:7px 9px}
+  .hub .work-row select {flex-basis:100%}
+}
+.hub form.judge-demo {
+  margin:20px 0 26px;padding:20px;gap:16px;border-radius:15px;
+  border:1px solid #7861ad;background:linear-gradient(110deg,#2c2146,#1c192e);
+}
+.judge-demo > div:first-of-type {flex:1 1 245px}
+.hub .judge-demo h2 {margin:0 0 6px;color:#f1ebff}
+.hub .judge-demo p {margin:0;color:#d2cbe4}
+.hub .judge-demo button {background:#d4beff;color:#1b0f34;font-weight:700;padding:12px 18px}
+.judge-demo button span {margin-left:8px}
+.demo-credentials {flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px 24px;padding-top:14px;border-top:1px solid #ffffff25;color:#cdc6de;font-size:13px}
+.demo-credentials code {color:#fff;font-size:14px;margin-left:5px;user-select:all}
+.hub .demo-status {color:#d4beff;padding:12px;background:#2c2146;border-radius:10px}
+@media(max-width:600px){.hub .judge-demo button{width:100%}}

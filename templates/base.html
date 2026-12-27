@@ -44,6 +44,9 @@
         {% endif %}
       </div>
 
+      {% if request.endpoint == 'review' %}
+      <span class="rti-brand-context">Client review</span>
+      {% else %}
       <button
         type="button"
         class="rti-burger"
@@ -58,6 +61,7 @@
       </button>
 
       <div class="rti-nav-menu" id="rtiNavMenu">
+        <a class="rti-nav-item" href="{{ url_for('account') }}">{{ g.user.name|display_name if g.user else 'Account' }}</a>
         {% if request.endpoint != 'view_analysis' %}
         <a class="rti-nav-item" href="{{ url_for('landing') }}">Home</a>
         <a
@@ -77,6 +81,7 @@
         <a class="rti-nav-pill-btn" href="{{ url_for('index') }}">New Brief <span aria-hidden="true">&rarr;</span></a>
         {% endif %}
       </div>
+      {% endif %}
     </nav>
   </header>
 
@@ -85,7 +90,7 @@
   </main>
   {% block dialogs %}{% endblock %}
 
-  {% if request.endpoint not in ("index", "view_analysis") %}
+  {% if request.endpoint not in ("index", "view_analysis", "review") %}
   <footer class="rti-footer mt-auto">
     <div><strong>RTI</strong> &middot; Requirement Traceability Intelligence &middot; Team Arrow</div>
     <nav class="rti-footer-links" aria-label="Footer navigation">

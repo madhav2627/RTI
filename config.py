@@ -59,7 +59,7 @@ class Config:
     GEMINI_TIMEOUT_SECONDS = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "25"))
 
     # Database configuration
-    DATABASE_PATH = os.getenv(
+    DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv(
         "DATABASE_PATH",
         str(BASE_DIR / "data" / "rti.db"),
     ).strip()

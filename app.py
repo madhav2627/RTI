@@ -28,7 +28,10 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
+from services.collaboration import install_collaboration
+from services.impact import dependency_graph
 from database.db import (
+    is_postgres,
     check_db_health,
     create_analysis,
     delete_analysis,
@@ -115,7 +118,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             "CSRF tokens and sessions will break across multiple Gunicorn workers or restarts."
         )
 
-    # Trust one reverse-proxy hop (Render) for accurate client IP & HTTPS detection
+    # Trust one reverse-proxy hop for accurate client IP & HTTPS detection
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
 
     csrf = CSRFProtect(app)
@@ -159,6 +162,8 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         else:
             g.rti_owner_token = secrets.token_urlsafe(32)
             g.rti_owner_cookie_new = True
+
+    install_collaboration(app, limiter)
 
     @app.after_request
     def _set_security_headers(response: Response) -> Response:
@@ -224,6 +229,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
                     "status": "ok" if db_ok else "degraded",
                     "app": app.config["APP_NAME"],
                     "db": "ok" if db_ok else "error",
+                    "storage": "postgresql" if is_postgres(app.config["DATABASE_PATH"]) else "sqlite",
                     "gemini_configured": Config.is_gemini_configured(),
                 }
             ),
@@ -287,6 +293,8 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         data = request.get_json(silent=True) if request.is_json else request.form
         if not isinstance(data, dict):
             abort(400)
+        if any(not isinstance(data.get(k, ""), str) for k in ("project_name", "customer_request")):
+            abort(400)
         name = str(data.get("project_name", "")).strip()
         original = str(data.get("customer_request", "")).replace("\r\n", "\n").strip()
         if len(name) > app.config["MAX_PROJECT_NAME_LENGTH"] or len(original) > app.config["MAX_REQUEST_LENGTH"]:
@@ -305,7 +313,11 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
     @limiter.limit(analyse_limit)
     def analyse() -> Any:
         if request.is_json:
-            payload = request.get_json(silent=True) or {}
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or any(
+                not isinstance(payload.get(k, ""), str) for k in ("project_name", "customer_request")
+            ):
+                abort(400)
             raw_name = str(payload.get("project_name", ""))
             raw_request = str(payload.get("customer_request", ""))
         else:
@@ -436,6 +448,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
 
         return render_template(
             "result.html",
+            graph=dependency_graph(analysis),
             analysis=analysis,
             request_segments=segments,
             copy_payload=copy_payload,
@@ -471,6 +484,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         if err or cleaned is None:
             return jsonify({"ok": False, "error": err or "Invalid edit data."}), 400
 
+        cleaned["base_version"] = data.get("base_version", existing["current_version"])
         updated = save_analysis_edits(
             app.config["DATABASE_PATH"],
             analysis_id,
@@ -485,6 +499,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
                 "ok": True,
                 "message": f"Saved as version v{updated['current_version']}.",
                 "analysis": updated,
+                "graph": dependency_graph(updated),
                 "impact": updated.get("impact", []),
                 "copy_payload": {
                     "brief": build_full_brief_text(updated),
@@ -543,9 +558,11 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         if analysis is None:
             return jsonify({"ok": False, "error": "Analysis not found."}), 404
 
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("completed"), bool):
+            abort(400)
         raw_id = data.get("deliverable_id")
-        if raw_id is None or not str(raw_id).isdigit():
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", str(raw_id)) or int(raw_id) > 2147483647:
             return jsonify({"ok": False, "error": "A valid deliverable_id is required."}), 400
 
         completed = bool(data.get("completed", False))
@@ -572,6 +589,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             {
                 "ok": True,
                 "deliverable": updated_item,
+                "graph": dependency_graph(refreshed),
                 "counts": refreshed["counts"],
                 "copy_payload": {
                     "brief": build_full_brief_text(refreshed),

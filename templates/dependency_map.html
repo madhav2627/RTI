@@ -1,0 +1,15 @@
+<section class="dependency-map" aria-labelledby="mapTitle">
+  <div class="map-head">
+    <h2 id="mapTitle">Dependency map</h2>
+    <div id="riskFilters" role="group" aria-label="Filter requirements by risk"></div>
+  </div>
+  <label for="focusCode">Explore a requirement</label>
+  <select class="form-select" id="focusCode"></select>
+  <div id="network" aria-live="polite"></div>
+  <details><summary>How are risks assessed?</summary>
+    <p>High flags conflicting scope, blocked work, circular dependencies or a rejected prerequisite. Medium flags pending clarification, changed scope awaiting review, downstream dependencies, unresolved codes or schedule keywords. Low means none of these signals were detected.</p>
+    <p>Arrows point from prerequisites to dependent work. Add codes like REQ-001 to requirement titles, descriptions or deliverable notes to create links. The map uses current saved references. The revision report below also checks removed references.</p>
+  </details>
+  <script type="application/json" id="graphData">{{ graph|tojson }}</script>
+  <script src="{{ url_for('static', filename='js/impact.js', v=asset_v) }}" defer></script>
+</section>

@@ -153,12 +153,12 @@ def build_sample_analysis_payload() -> Dict[str, Any]:
             {
                 "requirement_ref": "R1",
                 "description": "Product catalog with size and colour filtering",
-                "dependency_note": "",
+                "dependency_note": "Catalog visibility depends on the access rules in REQ-004.",
             },
             {
                 "requirement_ref": "R2",
                 "description": "Shopping cart add/update/remove flow",
-                "dependency_note": "",
+                "dependency_note": "Cart items use the product catalog in REQ-001.",
             },
             {
                 "requirement_ref": "R3",
@@ -178,7 +178,7 @@ def build_sample_analysis_payload() -> Dict[str, Any]:
             {
                 "requirement_ref": "R7",
                 "description": "Online payment integration",
-                "dependency_note": "Blocked until payment gateway and supported methods are confirmed.",
+                "dependency_note": "Uses the cart total from REQ-002. Blocked until payment gateway and supported methods are confirmed.",
             },
         ],
     )

@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}{{ p.project_name if p else 'Account' }} · RTI{% endblock %}
+{% block head_extra %}
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/collab.css', v=asset_v) }}">
+{% endblock %}
+{% macro fields(action,code='') %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="{{ action }}">
+{% if p %}
+<input type="hidden" name="submission_id" value="{{ submission_id() }}">
+<input type="hidden" name="version" value="{{ p.current_version }}">
+<input type="hidden" name="project" value="{{ p.id }}">
+{% endif %}
+{% if code %}<input type="hidden" name="code" value="{{ code }}">{% endif %}
+{% endmacro %}
+{% macro signature() %}
+<input class="form-control" name="name" placeholder="Your full name" value="{{ session.get('review_name','') }}" aria-label="Your full name" maxlength="60" required>
+{% endmacro %}
+{% block content %}
+<div class="hub {{ 'client-page' if request.endpoint == 'review' }}">
+{% if request.endpoint == 'review' %}
+<form id="exchange" method="post" hidden>{{ fields('open') }}<input name="token" type="hidden"></form>
+{% endif %}
+{% if error %}
+<section><h1>{{ error }}</h1><a href="{{ request.path }}">Return</a></section>
+{% elif not p %}
+<div class="account-panel">
+{% if g.user %}
+<form method="post">{{ fields('logout') }}<h1>{{ g.user.name|display_name }}</h1><button>Sign out</button></form>
+{% else %}
+<section>
+<h1>Team account</h1>
+<form class="judge-demo" method="post">
+  {{ fields('demo') }}
+  <div>
+    <h2>Judge demo</h2>
+    <p>Explore a sample project with a team and assignments. No registration required.</p>
+  </div>
+  <button type="submit">Use demo account <span aria-hidden="true">→</span></button>
+  <div class="demo-credentials">
+    <span>Username <code>{{ demo_name }}</code></span>
+    <span>Password <code>{{ demo_password }}</code></span>
+  </div>
+</form>
+<p>Use a unique username with 3–32 letters, numbers, underscores or hyphens. Passwords need at least 10 characters.</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input class="form-control" name="name" placeholder="Username" aria-label="Username" autocomplete="username" minlength="3" maxlength="32" required>
+<input class="form-control" name="password" type="password" placeholder="Password" aria-label="Password" minlength="10" maxlength="128" required>
+{% if projects %}<label><input type="checkbox" name="import"> Move all this browser’s guest briefs into my account</label>{% endif %}
+<button name="action" value="login">Sign in</button><button class="primary" name="action" value="register">Create account</button>
+</form></section>
+{% endif %}
+<h2>Your projects</h2>
+{% for project in projects %}
+<a class="project-row" href="{{ url_for('team',pid=project.id) }}">{{ project.project_name }} <small>{{ project.role or 'Owner' }} →</small></a>
+{% else %}<p>Projects you create or join will appear here. <a href="{{ url_for('index') }}">Open workspace</a></p>{% endfor %}
+</div>
+{% else %}
+{% set owner = role=='Owner' %}
+{% set client = role=='Client' %}
+{% if not client and g.user and g.user.workspace.startswith('demo:') %}
+<p class="demo-status">Judge demo · Sample teammates and assignments. Changes stay in this browser’s demo workspace.</p>
+{% endif %}
+<small>{{ 'Client review' if client else 'Team dashboard' }} &nbsp; / &nbsp; v{{ p.current_version }} &nbsp; / &nbsp; {{ role }}</small>
+<h1>{{ p.project_name }}</h1>
+<p>{{ p.project_summary }}</p>
+{% if client %}
+<nav class="review-progress" aria-label="Review progress">
+  <a href="#questions">Questions answered <strong>{{ p.counts.questions_answered }} / {{ p.counts.questions_total }}</strong>
+    <progress aria-label="Questions answered" value="{{ p.counts.questions_answered }}" max="{{ p.counts.questions_total or 1 }}"></progress></a>
+  <a href="#scope">Requirements approved <strong>{{ p.counts.approved }} / {{ p.counts.total }}</strong>
+    <progress aria-label="Requirements approved" value="{{ p.counts.approved }}" max="{{ p.counts.total or 1 }}"></progress></a>
+</nav>
+{% if p.counts.total and p.counts.approved == p.counts.total and not pending %}
+<p role="status">All requirements approved. Your decisions are saved.</p>
+{% else %}
+<p>Submit one answer at a time. Each approval records your name against the requirement shown. The team can see your responses.</p>
+{% endif %}
+{% endif %}
+{% if owner %}<a href="{{ url_for('view_analysis',analysis_id=p.id) }}">← Edit brief</a> &nbsp; <a href="{{ url_for('analysis_history',analysis_id=p.id) }}">Version history</a>{% endif %}
+{% if not client %}{% include 'team_dashboard.html' %}{% endif %}
+{% if not client and graph %}
+{% include 'dependency_map.html' %}
+{% endif %}
+<div class="hub-grid {{ 'single' if client }}">
+<div>
+{% if not client %}
+<section><h2>Change impact <small>v{{ p.current_version }}</small></h2>
+{% for line in p.result_json.get('impact',[]) %}<div class="signal">{{ line }}</div>
+{% else %}<p>No scope changes in this revision. Reference a code like REQ-001 in a related description or dependency note to trace changes.</p>{% endfor %}
+</section>
+{% endif %}
+<h2 id="questions">Clarifications · {{ p.counts.questions_answered }} of {{ p.counts.questions_total }} answered</h2>
+{% for q in p.clarification_questions %}
+<section>
+<small>{{ q.requirement_code or 'Project' }} · {{ q.status }}</small>
+<h3>{{ q.question }}</h3>
+{% if q.response %}<p>{{ q.response }}</p>{% endif %}
+{% if client and q.status in ('Open','Asked') %}
+<form method="post">{{ fields('answer') }}<input type="hidden" name="qid" value="{{ q.id }}">
+<textarea class="form-control" name="response" placeholder="Write your answer" aria-label="Answer" maxlength="1500" required></textarea>
+{{ signature() }}<button class="primary">Submit answer</button></form>
+{% endif %}
+</section>
+{% else %}<p>No questions yet.</p>{% endfor %}
+<h2 id="scope">Requirements · {{ p.counts.approved }} of {{ p.counts.total }} approved</h2>
+{% for r in p.requirements %}
+{% set code = r.requirement_code %}
+<section id="{{ code }}">
+<small>{{ code }} · {{ r.approval_status }}{% if not client and assigned.get(code) %} · @{{ assigned[code]|display_name }}{% endif %}</small>
+<h3>{{ r.title }}</h3><p>{{ r.description }}</p>
+{% if client %}
+{% if r.approval_status not in ('Approved','Rejected') %}
+{% if code in pending %}<a href="#questions">Answer the question for {{ code }} first ↑</a>
+{% elif r.clarification_status == 'Pending Clarification' %}<p>Waiting for the team to clarify this requirement.</p>
+{% else %}<form method="post">{{ fields('approve',code) }}{{ signature() }}<button class="primary">Approve {{ code }}</button></form>{% endif %}
+{% endif %}
+{% else %}
+{% if role != 'Reviewer' %}
+<details><summary>Edit scope</summary><form method="post">{{ fields('edit',code) }}
+<textarea name="description" class="form-control" rows="4" aria-label="Description" maxlength="{{ config.MAX_FIELD_LENGTH }}" required>{{ r.description }}</textarea>
+<button>Save revision</button></form></details>
+{% endif %}
+{% endif %}
+</section>
+{% endfor %}
+</div>
+{% if not client %}
+<aside>
+{% if owner %}
+<div id="teamShare" data-url="{{ url_for('team',pid=p.id,panel='share') }}">{% include 'share.html' %}</div>
+{% endif %}
+<section id="activity"><h2>Activity</h2>
+<form method="post">{{ fields('comment') }}
+<select class="form-select" aria-label="Comment subject" name="code"><option value="">Project</option>{% for r in p.requirements %}<option>{{ r.requirement_code }}</option>{% endfor %}</select>
+<textarea class="form-control" name="comment" placeholder="Leave a team comment" aria-label="Team comment" maxlength="1500" required></textarea><button>Post comment</button></form>
+{% for e in events %}<article><strong>{{ e.actor }}</strong><p>{{ e.detail }}</p><time>{{ e.stamp }}</time></article>{% endfor %}
+<article>Brief created<br><time>{{ p.created_at }}</time></article>
+</section>
+</aside>
+{% endif %}
+</div>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static',filename='js/collab.js',v=asset_v) }}" defer></script>{% endblock %}

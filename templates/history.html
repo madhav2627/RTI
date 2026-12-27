@@ -32,6 +32,7 @@
           <span class="badge-version {% if v.version_number == analysis.current_version %}badge-version-active{% endif %}">
             v{{ v.version_number }}
           </span>
+          {% if snap.get('impact') %}<details><summary>Change impact</summary>{% for line in snap.impact %}<p>{{ line }}</p>{% endfor %}</details>{% endif %}
           <h2 class="fs-6 fw-medium text-bright mb-0">{{ v.change_summary }}</h2>
           {% if v.version_number == analysis.current_version %}
           <span class="status-pill pill-confirmed">Latest</span>

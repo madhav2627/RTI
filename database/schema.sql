@@ -89,3 +89,31 @@ CREATE INDEX IF NOT EXISTS idx_requirements_analysis ON requirements (analysis_i
 CREATE INDEX IF NOT EXISTS idx_deliverables_analysis ON deliverables (analysis_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_questions_analysis ON clarification_questions (analysis_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_versions_analysis ON analysis_versions (analysis_id, version_number DESC);
+CREATE TABLE IF NOT EXISTS accounts (
+ id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
+ password_hash TEXT NOT NULL, workspace TEXT UNIQUE NOT NULL
+);
+CREATE TABLE IF NOT EXISTS members (
+ project INTEGER REFERENCES analyses ON DELETE CASCADE,
+ account INTEGER REFERENCES accounts ON DELETE CASCADE,
+ role TEXT CHECK(role IN ('Editor','Reviewer')), PRIMARY KEY(project,account)
+);
+CREATE TABLE IF NOT EXISTS assignments (
+ project INTEGER, code TEXT, account INTEGER,
+ PRIMARY KEY(project,code),
+ FOREIGN KEY(project,account) REFERENCES members(project,account) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS review_links (
+ project INTEGER PRIMARY KEY REFERENCES analyses ON DELETE CASCADE,
+ digest TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+ id INTEGER PRIMARY KEY, project INTEGER REFERENCES analyses ON DELETE CASCADE,
+ actor TEXT NOT NULL, detail TEXT NOT NULL, stamp TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS project_activity ON activity(project,id);
+CREATE TABLE IF NOT EXISTS project_submissions (
+ project INTEGER REFERENCES analyses ON DELETE CASCADE,
+ nonce TEXT NOT NULL,
+ PRIMARY KEY (project, nonce)
+);

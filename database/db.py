@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from services.impact import trace_changes
+
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -9,6 +11,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+
+
+def is_postgres(path):
+    return path.startswith(("postgresql://", "postgres://"))
 
 
 def utc_now_iso() -> str:
@@ -23,6 +29,9 @@ def _ensure_parent_dir(db_path: str) -> None:
 
 def get_connection(db_path: str) -> sqlite3.Connection:
     """Open a hardened SQLite connection with Row factory, WAL mode, busy timeout, and FKs."""
+    if is_postgres(db_path):
+        from database.postgres import PostgresConnection
+        return PostgresConnection(db_path)
     _ensure_parent_dir(db_path)
     conn = sqlite3.connect(db_path, timeout=15)
     conn.row_factory = sqlite3.Row
@@ -39,6 +48,9 @@ def init_db(db_path: str) -> None:
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     conn = get_connection(db_path)
     try:
+        if is_postgres(db_path):
+            conn.initialize(schema_sql)
+            return
         conn.executescript(schema_sql)
         # SQLite requires rebuilding the table to extend its CHECK constraint.
         # Keep primary keys intact so questions and deliveries retain their links.
@@ -281,13 +293,14 @@ def create_analysis(
     db_path: str,
     payload: Dict[str, Any],
     owner_token: str,
+    *, connection=None,
 ) -> Dict[str, Any]:
     """Persist a new validated analysis in one atomic transaction with owner isolation."""
     if not owner_token or not owner_token.strip():
         raise ValueError("owner_token is required to create an analysis.")
 
     now = utc_now_iso()
-    conn = get_connection(db_path)
+    conn = connection or get_connection(db_path)
     try:
         cur = conn.execute(
             """
@@ -295,7 +308,7 @@ def create_analysis(
                 owner_token, project_name, original_request, project_summary,
                 conflict_notes, model_used, result_json, current_version,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?) RETURNING id
             """,
             (
                 owner_token.strip(),
@@ -309,7 +322,7 @@ def create_analysis(
                 now,
             ),
         )
-        analysis_id = int(cur.lastrowid)
+        analysis_id = int(cur.fetchone()["id"])
 
         code_to_id: Dict[str, int] = {}
         for idx, req in enumerate(payload.get("requirements", [])):
@@ -320,7 +333,7 @@ def create_analysis(
                     source_quote, quote_verified, quote_status, source_start, source_end,
                     possible_interpretations, conflict_flag, clarification_status,
                     approval_status, approver_name, approval_notes, sort_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     analysis_id,
@@ -342,7 +355,7 @@ def create_analysis(
                     idx,
                 ),
             )
-            code_to_id[req["requirement_code"]] = int(req_cur.lastrowid)
+            code_to_id[req["requirement_code"]] = int(req_cur.fetchone()["id"])
 
         for idx, item in enumerate(payload.get("deliverables", [])):
             req_code = item.get("requirement_code", "")
@@ -416,13 +429,15 @@ def create_analysis(
             ),
         )
         hydrated["version_count"] = 1
-        conn.commit()
+        if connection is None:
+            conn.commit()
         return hydrated
     except Exception:
         conn.rollback()
         raise
     finally:
-        conn.close()
+        if connection is None:
+            conn.close()
 
 
 def get_analysis(
@@ -500,26 +515,36 @@ def list_analyses(
         conn.close()
 
 
+class StaleVersion(Exception):
+    pass
+
+
 def save_analysis_edits(
     db_path: str,
     analysis_id: int,
     updates: Dict[str, Any],
     owner_token: Optional[str],
+    *, connection=None, actor="Owner",
 ) -> Optional[Dict[str, Any]]:
     """Save user edits atomically without calling Gemini, preserving a new version snapshot."""
     if not owner_token:
         return None
     now = utc_now_iso()
-    conn = get_connection(db_path)
+    conn = connection or get_connection(db_path)
     try:
+        if not connection:
+            conn.execute("BEGIN IMMEDIATE")
         existing_row = conn.execute(
-            "SELECT * FROM analyses WHERE id = ? AND owner_token IS NOT NULL AND owner_token = ?",
+            "SELECT * FROM analyses WHERE id = ? AND owner_token IS NOT NULL AND owner_token = ?"
+            + (" FOR UPDATE" if is_postgres(db_path) else ""),
             (analysis_id, owner_token),
         ).fetchone()
         if existing_row is None:
             return None
 
         existing = _hydrate_analysis(conn, existing_row)
+        if updates.get("base_version", existing["current_version"]) != existing["current_version"]:
+            raise StaleVersion
         impact = []
         changed_codes = set()
         existing_req_by_id = {r["id"]: r for r in existing["requirements"]}
@@ -586,6 +611,7 @@ def save_analysis_edits(
                     )
                 elif req_in.get("is_new"):
                     new_code = req_in["requirement_code"]
+                    changed_codes.add(new_code)
                     cur = conn.execute(
                         """
                         INSERT INTO requirements (
@@ -593,7 +619,7 @@ def save_analysis_edits(
                             source_quote, quote_verified, quote_status, source_start, source_end,
                             possible_interpretations, conflict_flag, clarification_status,
                             approval_status, approver_name, approval_notes, sort_order
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                         """,
                         (
                             analysis_id,
@@ -615,9 +641,9 @@ def save_analysis_edits(
                             idx,
                         ),
                     )
-                    code_to_id[new_code] = int(cur.lastrowid)
+                    code_to_id[new_code] = int(cur.fetchone()["id"])
                     if req_in.get("approval_status") in ("Approved", "Rejected"):
-                        conn.execute("UPDATE requirements SET decision_date = ? WHERE id = ?", (now, cur.lastrowid))
+                        conn.execute("UPDATE requirements SET decision_date = ? WHERE id = ?", (now, code_to_id[new_code]))
 
         updated_deliverables = updates.get("deliverables")
         if isinstance(updated_deliverables, list):
@@ -708,9 +734,19 @@ def save_analysis_edits(
         linked = changed_codes.intersection(d["requirement_code"] for d in hydrated["deliverables"])
         if linked:
             impact.append("Review linked deliverables for " + ", ".join(sorted(linked)) + ".")
+        impact.extend(trace_changes(existing, hydrated, changed_codes))
+        decisions = []
+        for req in hydrated["requirements"]:
+            old = existing_req_by_id.get(req["id"], {})
+            if req["approval_status"] != old.get("approval_status"):
+                decisions.append(req["requirement_code"] + " " + req["approval_status"])
+        detail = " · ".join([f"v{next_version}", change_summary, *decisions, *sorted(changed_codes)])
+        conn.execute("INSERT INTO activity(project,actor,detail,stamp) VALUES(?,?,?,?)",
+                     (analysis_id, actor, detail, now))
         hydrated["impact"] = impact
         snapshot = _serialize_analysis_snapshot(hydrated)
         snapshot["impact"] = impact
+        snapshot["changed_codes"] = sorted(changed_codes)
         snapshot["edited_by"] = updates.get("edited_by", "")
         snapshot["change_source"] = updates.get("change_source", "")
         conn.execute(
@@ -734,13 +770,15 @@ def save_analysis_edits(
             ),
         )
         hydrated["version_count"] += 1
-        conn.commit()
+        if not connection:
+            conn.commit()
         return hydrated
     except Exception:
         conn.rollback()
         raise
     finally:
-        conn.close()
+        if not connection:
+            conn.close()
 
 
 def toggle_deliverable(
@@ -780,6 +818,8 @@ def toggle_deliverable(
             "UPDATE analyses SET updated_at = ? WHERE id = ? AND owner_token = ?",
             (now, analysis_id, owner_token),
         )
+        conn.execute("INSERT INTO activity(project,actor,detail,stamp) VALUES(?,?,?,?)",
+                     (analysis_id, "Owner", f"{row['description']} · {next_status} · completed={completed}", now))
         conn.commit()
 
         updated = conn.execute(

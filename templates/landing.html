@@ -63,6 +63,13 @@
         <p>Trace requirements to your client&rsquo;s exact words.<br> Spot gaps and ask the right questions before you build.</p>
         <div class="hero-actions">
           <a class="hero-primary" href="{{ url_for('index') }}">Open workspace <span aria-hidden="true">&rarr;</span></a>
+          {% if not g.user %}
+          <form method="post" action="{{ url_for('account') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="start" value="brief">
+            <button class="judge-launch" name="action" value="demo">Judge demo <span aria-hidden="true">→</span></button>
+          </form>
+          {% endif %}
           <form method="POST" action="{{ url_for('analyse_sample') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit">
@@ -150,7 +157,7 @@
             </button>
           </h3>
           <div id="faqPrivacy" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
-            <div class="accordion-body">Anyone using this browser profile can access its saved briefs. Clearing cookies or switching devices removes access.</div>
+            <div class="accordion-body">Guest briefs are linked to this browser profile. Sign in and move them to your account for access on other devices. On a shared device, sign out when finished.</div>
           </div>
         </div>
 
@@ -172,7 +179,7 @@
             </button>
           </h3>
           <div id="faqAccount" class="accordion-collapse collapse" data-bs-parent="#rtiFaqAccordion">
-            <div class="accordion-body">No. Open the workspace directly or explore the sample brief without signing up.</div>
+            <div class="accordion-body">No. Open the workspace directly or try a sample brief. Choose Judge demo to explore a populated project with team assignments and client sharing in one click.</div>
           </div>
         </div>
       </div>

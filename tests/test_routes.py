@@ -19,8 +19,8 @@ from services.requirement_service import GeminiAnalysisResult
 
 
 @pytest.fixture()
-def app_and_client(tmp_path):
-    db_path = str(tmp_path / "routes_test.db")
+def app_and_client(route_db):
+    db_path = route_db
     app = create_app(
         {
             "TESTING": True,

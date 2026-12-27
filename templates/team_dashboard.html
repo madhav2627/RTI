@@ -1,0 +1,84 @@
+<section id="team" class="team-panel">
+  <div class="team-title">
+    <h2>Team dashboard</h2>
+    <nav><a href="#workload">Assignments</a> <a href="#activity">Activity</a>{% if graph %} <a href="#mapTitle">Dependency map</a>{% endif %}</nav>
+  </div>
+  <div class="team-stats">
+    <div><span>Team members</span><strong>{{ members|length or 1 }}</strong></div>
+    <div><span>Assigned</span><strong>{{ assigned|length }} / {{ p.counts.total }}</strong></div>
+    <div><span>Unassigned</span><strong>{{ p.counts.total - assigned|length }}</strong></div>
+    <div><span>Approved</span><strong>{{ p.counts.approved }} / {{ p.counts.total }}</strong></div>
+  </div>
+  {% if members %}
+  <div class="member-grid">
+    {% for m in members %}
+    <details class="member-profile">
+      <summary>
+        <span class="avatar">{{ m.name[:2]|upper }}</span>
+        <span><strong>@{{ m.name|display_name }}{% if m.name == g.user.name %} (you){% endif %}</strong><br>{{ m.role }} · {{ assigned.values()|select('equalto',m.name)|list|length }} assigned</span>
+        <span class="chevron" aria-hidden="true">⌄</span>
+      </summary>
+      {% for r in p.requirements if assigned.get(r.requirement_code)==m.name %}
+      <a class="member-task" href="#{{ r.requirement_code }}">{{ r.requirement_code }} · {{ r.title }}</a>
+      {% else %}<p>No assignments yet.</p>{% endfor %}
+      {% if owner and m.role != 'Owner' %}
+      <form method="post">{{ fields('member') }}
+        <input type="hidden" name="username" value="{{ m.name }}">
+        <select class="form-select" name="role" aria-label="Role for {{ m.name }}">
+          {% for access in ['Editor','Reviewer'] %}<option {% if access == m.role %}selected{% endif %}>{{ access }}</option>{% endfor %}
+        </select>
+        <button>Save role</button>
+      </form>
+      <form class="remove-member" method="post">{{ fields('remove') }}<button class="revoke" name="username" value="{{ m.name }}">Remove from project</button></form>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </div>
+  {% if owner %}
+  <form class="add-member" method="post">{{ fields('member') }}
+    <input class="form-control" name="username" maxlength="32" aria-label="Registered username" placeholder="Registered username" required>
+    <select class="form-select" name="role" aria-label="New member role"><option>Reviewer</option><option>Editor</option></select>
+    <button class="primary">+ Add teammate</button>
+  </form>
+  <p>Reviewers can comment. Editors can also revise scope. Select a member to see their assignments or manage their role.</p>
+  {% endif %}
+  {% else %}
+  <div class="guest-team">
+    <p>Explore team features with a separate demo project. This guest brief will stay here.</p>
+    <form method="post" action="{{ url_for('account') }}">{{ fields('demo') }}<button class="primary">Open judge demo →</button></form>
+    <p class="mt-3">To add teammates to this brief, sign in and choose “Move all this browser’s guest briefs into my account”.</p>
+    <a href="{{ url_for('account') }}">Set up your team →</a>
+  </div>
+  {% endif %}
+</section>
+<section id="workload">
+  <div class="team-title">
+    <h2>Assignments</h2>
+    <div class="work-filters" role="group" aria-label="Filter assignments">
+      <button type="button" data-work="all" aria-pressed="true">All</button>
+      {% if g.user %}<button type="button" data-work="mine" aria-pressed="false">My work</button>{% endif %}
+      <button type="button" data-work="free" aria-pressed="false">Unassigned</button>
+    </div>
+  </div>
+  {% for r in p.requirements %}
+  {% set code = r.requirement_code %}
+  {% set name = assigned.get(code) %}
+  <div class="work-row" data-group="{{ 'free' if not name else 'mine' if g.user and name == g.user.name else 'other' }}">
+    <div><a href="#{{ code }}">{{ code }} · {{ r.title }}</a><br><small>{{ r.approval_status }}</small></div>
+    {% if owner and members %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="submission_id" value="{{ submission_id() }}">
+      <input type="hidden" name="code" value="{{ code }}">
+      <select name="username" aria-label="Assign {{ code }}" class="form-select" required>
+        {% if not name %}<option value="">Unassigned</option>{% endif %}
+        {% for m in members %}<option value="{{ m.name }}" {% if name == m.name %}selected{% endif %}>@{{ m.name|display_name }}</option>{% endfor %}
+      </select>
+      <button name="action" value="assign">{{ 'Reassign' if name else 'Assign' }}</button>
+      {% if name %}<button name="action" value="unassign" aria-label="Unassign {{ code }}">Clear</button>{% endif %}
+    </form>
+    {% else %}<span>{{ '@' + (name|display_name) if name else 'Unassigned' }}</span>{% endif %}
+  </div>
+  {% endfor %}
+  <p id="workEmpty" aria-live="polite" {% if p.requirements %}hidden{% endif %}>No requirements in this view.</p>
+</section>

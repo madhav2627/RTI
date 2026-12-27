@@ -550,6 +550,13 @@
       card.scrollIntoView({behavior: prefersReduced ? "auto" : "smooth", block: "start"});
     }
     applyRequirementFilters();
+    document.addEventListener("impact:open", ({detail}) => {
+      const card = document.querySelector('.req-card[data-req-code="' + CSS.escape(detail) + '"]');
+      if (card) {
+        document.getElementById("tab-requirements").click();
+        requestAnimationFrame(() => openRequirement(card));
+      }
+    });
     statusFilter.addEventListener("change", applyRequirementFilters);
     if (reqSearchInput) {
       reqSearchInput.addEventListener("input", applyRequirementFilters);
@@ -757,6 +764,7 @@
               });
               const result = await resp.json();
               if (resp.ok && result.ok) {
+                document.dispatchEvent(new CustomEvent("impact:update", {detail: result.graph}));
                 updateDeliverableProgress(
                   result.counts.deliverables_completed,
                   result.counts.deliverables_total
@@ -1187,6 +1195,7 @@
       saveChangesBtn.querySelector(".save-spinner")?.classList.remove("d-none");
 
       try {
+        payload.base_version = Number(versionBadge.textContent.trim().slice(1));
         const resp = await fetch(appData.saveUrl, {
           method: "POST",
           headers: {
@@ -1222,6 +1231,7 @@
         });
 
         const notice = document.getElementById("impactNotice");
+        document.dispatchEvent(new CustomEvent("impact:update", {detail: data.graph}));
         notice.querySelector("span").textContent = data.impact.join(" ");
         notice.classList.toggle("d-none", !data.impact.length);
         document.getElementById("changeSource").value = "";
@@ -1249,7 +1259,7 @@
         refreshAllReqDropdowns();
         refreshMatrix();
         clearDirty(analysis.current_version);
-        showToast(data.impact.join(" ") || "Saved changes as version v" + analysis.current_version + ".");
+        showToast(data.impact.length ? "Saved. Open Team dashboard to review affected items." : "Saved changes as version v" + analysis.current_version + ".");
 
         if (hadNew) {
           // Refresh once to render server-verified quote evidence for newly added requirement(s)
