@@ -220,10 +220,16 @@ def analyse_request_with_gemini(
         for idx, candidate in enumerate(candidates):
             model_used = candidate
             has_next_fallback = idx < len(candidates) - 1
+            candidate_deadline = deadline
 
             for attempt in range(2):
                 try:
-                    remaining = deadline - time.monotonic()
+                    now = time.monotonic()
+                    if attempt == 0 and has_next_fallback:
+                        # Reserve an independent slice of the total budget for each
+                        # fallback; a stalled primary must not consume the entire budget.
+                        candidate_deadline = now + max(0, deadline - now) / (len(candidates) - idx)
+                    remaining = min(deadline, candidate_deadline) - now
                     if remaining <= 0:
                         raise TimeoutError("Gemini analysis timed out")
                     interaction = _call_model_once(client, candidate, prompt_input, schema, remaining)
@@ -238,10 +244,10 @@ def analyse_request_with_gemini(
                         attempt + 1,
                         candidate,
                     )
-                    if attempt == 0 and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < deadline and status_code is None:
+                    if attempt == 0 and not has_next_fallback and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline and status_code is None:
                         time.sleep(retry_delay_seconds)
                         continue
-                    if has_next_fallback and _is_fallback_eligible(exc):
+                    if has_next_fallback and (_is_fallback_eligible(exc) or _is_transient_network_error(exc)):
                         logger.info("Trying fallback Gemini model after %s failed", candidate)
                         break
                     raise GeminiServiceError(_friendly_api_error_message(exc)) from exc
@@ -253,10 +259,10 @@ def analyse_request_with_gemini(
                         attempt + 1,
                         candidate,
                     )
-                    if attempt == 0 and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < deadline:
+                    if attempt == 0 and not has_next_fallback and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline:
                         time.sleep(retry_delay_seconds)
                         continue
-                    if has_next_fallback and _is_fallback_eligible(exc):
+                    if has_next_fallback and (_is_fallback_eligible(exc) or _is_transient_network_error(exc)):
                         logger.info("Trying fallback Gemini model after %s failed", candidate)
                         break
                     raise GeminiServiceError(_friendly_api_error_message(exc)) from exc
