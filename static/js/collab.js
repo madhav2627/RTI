@@ -76,11 +76,30 @@
     }
   });
 
-  document.querySelector(".client-page")?.addEventListener("submit", event => {
-    const drafts = [...document.querySelectorAll('textarea[name="response"]')];
-    if (drafts.some(input => input.form !== event.target && input.value.trim()) &&
-        !confirm("Other unsent answers will be lost. Submit this one anyway?")) {
+  // Warn about drafts on client and teammate forms as well as the full brief editor.
+  const dirtyForms = new Set();
+  let sendingForm = false;
+  function trackDraft(event) {
+    const field = event.target;
+    if (!field.matches('textarea[name="response"], textarea[name="comment"], textarea[name="description"]')) return;
+    if (field.value !== field.defaultValue) dirtyForms.add(field.form);
+    else dirtyForms.delete(field.form);
+  }
+  document.addEventListener("input", trackDraft);
+  document.addEventListener("submit", event => {
+    if (event.defaultPrevented || !dirtyForms.size) return;
+    if ([...dirtyForms].some(form => form !== event.target) &&
+        !confirm("Other unsaved edits or answers will be lost. Submit this form anyway?")) {
       event.preventDefault();
+      return;
+    }
+    sendingForm = true;
+  });
+  window.addEventListener("beforeunload", event => {
+    if (!sendingForm && dirtyForms.size) {
+      event.preventDefault();
+      event.returnValue = "";
     }
   });
+  window.addEventListener("pageshow", () => { sendingForm = false; });
 })();

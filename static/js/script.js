@@ -116,6 +116,52 @@
 
     if (!form || !textarea || !btn) return;
 
+    const draftKey = "rti-pending-brief-v1";
+    const draftTtl = 30 * 60 * 1000;
+    const nonceInput = form.elements.submission_id;
+    const draftScope = form.dataset.draftScope;
+    let pendingDraft = null;
+    let draftExpiryTimer;
+    function clearPendingDraft() {
+      clearTimeout(draftExpiryTimer);
+      pendingDraft = null;
+      try { sessionStorage.removeItem(draftKey); } catch {}
+    }
+    function scheduleDraftExpiry() {
+      clearTimeout(draftExpiryTimer);
+      if (pendingDraft) draftExpiryTimer = setTimeout(clearPendingDraft,
+        Math.max(0, pendingDraft.created + draftTtl - Date.now()));
+    }
+    function restoreDraft() {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+        if (!saved || saved.scope !== draftScope || Date.now() - saved.created > draftTtl ||
+            typeof saved.text !== "string" || saved.text.length > maxLen ||
+            typeof saved.name !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(saved.nonce)) {
+          clearPendingDraft(); return;
+        }
+        // A server-rendered validation error may already contain the user's text.
+        if (!textarea.value || (textarea.value.trim() === saved.text && nameInput.value.trim() === saved.name)) {
+          textarea.value = saved.text;
+          nameInput.value = saved.name;
+          pendingDraft = saved;
+          scheduleDraftExpiry();
+          nonceInput.value = saved.nonce;
+          showError("Your previous request was restored. Retry to resume or open the same brief.");
+        }
+      } catch { clearPendingDraft(); }
+    }
+    function beginDraft(mode, name, text) {
+      if (!pendingDraft || pendingDraft.mode !== mode || pendingDraft.name !== name || pendingDraft.text !== text) {
+        const nonce = crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2, "0")).join("");
+        pendingDraft = {mode, name, text, nonce, scope: draftScope, created: Date.now()};
+      }
+      nonceInput.value = pendingDraft.nonce;
+      scheduleDraftExpiry();
+      try { sessionStorage.setItem(draftKey, JSON.stringify(pendingDraft)); } catch {}
+      return pendingDraft.nonce;
+    }
+
     function updateCounter() {
       const len = textarea.value.length;
       if (counter) {
@@ -188,9 +234,11 @@
     });
 
     textarea.addEventListener("input", () => {
+      clearPendingDraft();
       updateCounter();
       if (textarea.value.trim().length >= minLen) hideError();
     });
+    restoreDraft();
     updateCounter();
 
     const picker = document.getElementById("textFile");
@@ -205,6 +253,7 @@
         nameInput.value = suggestedName;
       }
       textarea.value = value;
+      clearPendingDraft();
       undo.hidden = false;
       updateCounter();
       hideError();
@@ -216,12 +265,14 @@
     }
     textarea.addEventListener("input", forgetInsert);
     nameInput.addEventListener("input", () => {
+      clearPendingDraft();
       suggestedName = "";
       forgetInsert();
     });
     undo.addEventListener("click", () => {
       if (!previous || submitting) return;
       textarea.value = previous.text;
+      clearPendingDraft();
       nameInput.value = previous.name;
       suggestedName = previous.suggestion;
       forgetInsert();
@@ -253,19 +304,19 @@
     });
 
     form.addEventListener("submit", async (e) => {
-      if (e.submitter?.id === "manualBtn" && !submitting) return;
+      const manual = e.submitter?.id === "manualBtn";
       e.preventDefault();
-      if (submitting || btn.hidden) return;
+      if (submitting || (!manual && btn.hidden)) return;
 
       const textVal = textarea.value.trim();
       const nameVal = nameInput ? nameInput.value.trim() : "";
 
-      if (!textVal) {
+      if (!manual && !textVal) {
         showError("Please paste the customer's project request before analysing.");
         textarea.focus({ preventScroll: true });
         return;
       }
-      if (textVal.length < minLen) {
+      if (!manual && textVal.length < minLen) {
         showError(
           "The request is too short (" + textVal.length + " characters). Please enter at least " + minLen + " characters."
         );
@@ -278,10 +329,15 @@
       }
 
       hideError();
+      const nonce = beginDraft(manual ? "manual" : "ai", nameVal, textVal);
       setLoading(true);
+      if (manual) statusHint.textContent = "Creating your manual brief...";
+      const aborter = new AbortController();
+      const timeout = setTimeout(() => aborter.abort(), 55000);
 
       try {
-        const resp = await fetch(form.action, {
+        const resp = await fetch(manual ? document.getElementById("manualBtn").formAction : form.action, {
+          signal: aborter.signal,
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -292,6 +348,7 @@
           body: JSON.stringify({
             project_name: nameVal,
             customer_request: textVal,
+            submission_id: nonce,
           }),
         });
 
@@ -303,19 +360,24 @@
         }
 
         if (!resp.ok || !data || !data.ok) {
-          const msg = (data && data.error) || "Unable to complete the analysis right now. Please try again.";
+          let msg = (data && data.error) || "Unable to complete the analysis right now. Please try again.";
+          const retryAfter = Number(resp.headers.get("Retry-After"));
+          if (resp.status === 429 && retryAfter > 0) msg += " Retry in about " + Math.ceil(retryAfter / 60) + " minute(s).";
           setLoading(false);
-          showError(msg);
+          showError(msg + (manual ? "" : " You can also create a manual brief using the same input."));
           return;
         }
 
+        clearPendingDraft();
         stopLoadingTimers();
         statusHint.textContent = "Opening your brief...";
         if (slowHint) slowHint.classList.add("d-none");
         window.location.assign(data.redirect_url);
       } catch (_netErr) {
         setLoading(false);
-        showError("Network error while reaching the server. Your input is preserved—please try again.");
+        showError("The request was interrupted. Your input is preserved. Retry to resume the same request rather than create a duplicate.");
+      } finally {
+        clearTimeout(timeout);
       }
     });
   }
@@ -370,6 +432,9 @@
     const unsavedBadge = document.getElementById("unsavedBadge");
     const versionBadge = document.getElementById("versionBadge");
     const updatedAtText = document.getElementById("updatedAtText");
+    const mainWorkspace = document.querySelector("main");
+    const conflictBanner = document.getElementById("saveConflictBanner");
+    document.getElementById("reloadLatestBrief")?.addEventListener("click", () => window.location.reload());
     const briefPreviewPre = document.getElementById("briefPreviewPre");
     const briefSyncStatus = document.getElementById("briefSyncStatus");
 
@@ -394,7 +459,7 @@
     }
 
     window.addEventListener("beforeunload", (e) => {
-      if (isDirty) {
+      if (isDirty || isSaving) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -712,6 +777,7 @@
     });
     projectNameInput.addEventListener("input", markDirty);
     if (projectSummaryInput) projectSummaryInput.addEventListener("input", markDirty);
+    if (changeSummaryInput) changeSummaryInput.addEventListener("input", markDirty);
 
     // Questions events
     if (questionsContainer) {
@@ -729,6 +795,7 @@
     // Deliverables events (instant checkbox persistence via API + full save for text edits)
     if (deliverablesContainer) {
       deliverablesContainer.addEventListener("input", (e) => {
+        if (e.target.matches(".d-check-input")) return;
         if (e.target.matches(".d-dep-input")) {
           e.target.classList.toggle("d-dep-has-note", Boolean(e.target.value.trim()));
         }
@@ -748,9 +815,12 @@
           }
 
           const dId = card.getAttribute("data-d-id");
-          if (dId) {
+          if (dId && !isDirty && !isSaving) {
+            isSaving = true;
+            if (mainWorkspace) { mainWorkspace.inert = true; mainWorkspace.setAttribute("aria-busy", "true"); }
             try {
               const resp = await fetch(appData.deliverablesApiUrl, {
+                signal: AbortSignal.timeout(25000),
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
@@ -760,10 +830,15 @@
                 body: JSON.stringify({
                   deliverable_id: Number(dId),
                   completed: checked,
+                  base_version: Number(versionBadge.textContent.trim().slice(1)),
                 }),
               });
               const result = await resp.json();
               if (resp.ok && result.ok) {
+                versionBadge.textContent = "v" + result.current_version;
+                if (updatedAtText) updatedAtText.textContent = "Updated " + result.updated_at;
+                clearDirty(result.current_version);
+                if (conflictBanner) conflictBanner.hidden = true;
                 document.dispatchEvent(new CustomEvent("impact:update", {detail: result.graph}));
                 updateDeliverableProgress(
                   result.counts.deliverables_completed,
@@ -777,8 +852,15 @@
                 showToast(checked ? "Deliverable marked completed." : "Deliverable reopened.");
                 return;
               }
+              if (resp.status === 409 && conflictBanner) {
+                conflictBanner.hidden = false;
+                conflictBanner.querySelector("p").textContent = "A newer revision exists. Reload the latest brief before changing deliverable status.";
+              }
             } catch (_err) {
               // Fall back to dirty state so user can save manually
+            } finally {
+              isSaving = false;
+              if (mainWorkspace) { mainWorkspace.inert = false; mainWorkspace.removeAttribute("aria-busy"); }
             }
           }
           markDirty();
@@ -1190,6 +1272,8 @@
       }
 
       isSaving = true;
+      if (mainWorkspace) { mainWorkspace.inert = true; mainWorkspace.setAttribute("aria-busy", "true"); }
+      if (conflictBanner) conflictBanner.hidden = true;
       saveChangesBtn.disabled = true;
       saveChangesBtn.querySelector(".save-label")?.classList.add("d-none");
       saveChangesBtn.querySelector(".save-spinner")?.classList.remove("d-none");
@@ -1198,6 +1282,7 @@
         payload.base_version = Number(versionBadge.textContent.trim().slice(1));
         const resp = await fetch(appData.saveUrl, {
           method: "POST",
+          signal: AbortSignal.timeout(25000),
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
@@ -1208,6 +1293,10 @@
         const data = await resp.json();
 
         if (!resp.ok || !data.ok) {
+          if (resp.status === 409 && conflictBanner) {
+            conflictBanner.hidden = false;
+            conflictBanner.querySelector("p").textContent = "Someone saved a newer revision. Your edits are still on screen and have not overwritten their changes. Copy your changes if needed, then reload the latest brief before editing again.";
+          }
           showToast(data.error || "Could not save changes.", true);
           return;
         }
@@ -1269,6 +1358,7 @@
         showToast("Network error while saving changes. Your edits are still on screen.", true);
       } finally {
         isSaving = false;
+        if (mainWorkspace) { mainWorkspace.inert = false; mainWorkspace.removeAttribute("aria-busy"); }
         saveChangesBtn.disabled = false;
         saveChangesBtn.querySelector(".save-label")?.classList.remove("d-none");
         saveChangesBtn.querySelector(".save-spinner")?.classList.add("d-none");
