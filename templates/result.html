@@ -9,6 +9,12 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/review.css', v='4-' ~ asset_v) }}">
 {% endblock %}
 {% block content %}
+<div id="saveConflictBanner" hidden class="alert alert-warning surface-alert mb-3" role="alert">
+  <strong>Newer revision available</strong>
+  <p class="mb-2">Your changes have not been overwritten.</p>
+  <button type="button" id="reloadLatestBrief" class="btn btn-sm btn-outline-secondary">Reload latest saved brief</button>
+</div>
+
 {% set conflict_count = conflicting_codes | length if conflicting_codes else (analysis.conflict_notes | length) %}
 {% set total_d = analysis.counts.deliverables_total %}
 {% set done_d = analysis.counts.deliverables_completed %}

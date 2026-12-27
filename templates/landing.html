@@ -65,6 +65,7 @@
           <a class="hero-primary" href="{{ url_for('index') }}">Open workspace <span aria-hidden="true">&rarr;</span></a>
           <form method="POST" action="{{ url_for('analyse_sample') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="submission_id" value="{{ submission_id() }}">
             <button type="submit">
               <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4" stroke-linejoin="round" stroke-linecap="round"/></svg>
               Try sample brief
@@ -139,7 +140,7 @@
             </button>
           </h3>
           <div id="faqStored" class="accordion-collapse collapse show" data-bs-parent="#rtiFaqAccordion">
-            <div class="accordion-body">RTI sends requests to Google Gemini for live analysis and saves the briefs so you can edit or delete them. Remove secrets and confidential information first. Free hosting may clear saved data on restart.</div>
+            <div class="accordion-body">RTI sends requests to Google Gemini for live analysis and saves the briefs so you can edit or delete them. Remove secrets and confidential information first. Production briefs are stored in PostgreSQL rather than on the hosting instance. Guest access still depends on this browser profile.</div>
           </div>
         </div>
 

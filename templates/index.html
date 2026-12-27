@@ -36,11 +36,13 @@
   <!-- Hidden form target for secondary sample-brief button inside main form controls -->
   <form id="sampleBriefForm" method="POST" action="{{ url_for('analyse_sample') }}" class="d-none">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="submission_id" value="{{ submission_id() }}">
   </form>
 
 
-  <form id="analyseForm" class="editor" method="POST" action="{{ url_for('analyse') }}" novalidate>
+  <form id="analyseForm" data-draft-scope="{{ draft_scope }}" class="editor" method="POST" action="{{ url_for('analyse') }}" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="submission_id" value="{{ submission_id() }}">
     <div class="editor-title">
       {{ icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z') }}
       <input type="text" id="projectName" aria-label="Project name (optional)" name="project_name" maxlength="120" value="{{ form_project_name }}" placeholder="Project name (optional)" autocomplete="off">
@@ -128,7 +130,7 @@
     <span id="rti-status-banner" role="status">Demo mode &middot; Live analysis unavailable</span>
     {% endif %}
   </div>
-  <div class="collapse" id="privacy"><p>Live analysis sends your text to Google Gemini. Remove secrets and confidential details first. Briefs are linked to your account or guest browser. You can delete them in Saved Briefs.</p></div>
+  <div class="collapse" id="privacy"><p>Live analysis sends your text to Google Gemini. Remove secrets and confidential details first. Briefs are linked to your account or guest browser. You can delete them in Saved Briefs. During analysis, a temporary draft stays in this browser tab for up to 30 minutes so a refresh will not lose your input.</p></div>
   {% if recent_analyses %}
   <section class="recent-briefs">
     <h2>Recent briefs</h2>
