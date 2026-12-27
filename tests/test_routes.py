@@ -427,7 +427,7 @@ def test_vague_request_full_workflow_edit_copy_history_pdf_and_delete(client):
 
     toggle_resp = client.post(
         f"/api/analysis/{aid}/deliverables",
-        json={"deliverable_id": d_id, "completed": True},
+        json={"deliverable_id": d_id, "completed": True, "base_version": data["current_version"]},
     )
     assert toggle_resp.status_code == 200
     assert toggle_resp.get_json()["counts"]["deliverables_completed"] == 1
@@ -436,6 +436,7 @@ def test_vague_request_full_workflow_edit_copy_history_pdf_and_delete(client):
         save_resp = client.post(
             f"/analysis/{aid}/save",
             json={
+                "base_version": toggle_resp.get_json()["current_version"],
                 "project_name": "QuickBite Food Delivery",
                 "project_summary": "Updated overview after discovery call.",
                 "change_summary": "Added tracking clarification note",
@@ -476,7 +477,7 @@ def test_vague_request_full_workflow_edit_copy_history_pdf_and_delete(client):
 
     assert save_resp.status_code == 200
     saved_json = save_resp.get_json()
-    assert saved_json["analysis"]["current_version"] == 2
+    assert saved_json["analysis"]["current_version"] == 3
     assert "QuickBite Food Delivery" in saved_json["copy_payload"]["brief"]
     assert "Order-status updates for MVP." in saved_json["copy_payload"]["questions"]
     assert "[x] Customer food ordering flow" in saved_json["copy_payload"]["deliverables"]
@@ -488,7 +489,7 @@ def test_vague_request_full_workflow_edit_copy_history_pdf_and_delete(client):
     hist_resp = client.get(f"/analysis/{aid}/history")
     assert hist_resp.status_code == 200
     hist_html = hist_resp.get_data(as_text=True)
-    assert "v2" in hist_html and "v1" in hist_html
+    assert "v3" in hist_html and "v2" in hist_html and "v1" in hist_html
     assert "Added tracking clarification note" in hist_html
 
     saved_page = client.get("/saved")
@@ -690,6 +691,7 @@ def test_detailed_bookstore_and_xss_escaping_and_manual_requirement_addition(cli
         json={
             "project_name": data["project_name"],
             "project_summary": data["project_summary"],
+            "base_version": data["current_version"],
             "change_summary": "Added manual requirement",
             "requirements": [
                 {
@@ -781,7 +783,7 @@ def test_fast_model_compact_response_and_shared_budget(monkeypatch):
         primary, fallback = [call.kwargs for call in create.call_args_list]
         assert "thinking_level" not in primary["generation_config"]
         assert fallback["generation_config"]["thinking_level"] == "low"
-        assert [primary["timeout"], fallback["timeout"]] == [24, 21]
+        assert [primary["timeout"], fallback["timeout"]] == [12, 21]
         assert "quote" in primary["response_format"]["schema"]["$defs"]["ExtractedRequirement"]["properties"]
     analysis = build_traceable_analysis("Track orders", "", result, model)
     req = analysis["requirements"][0]
