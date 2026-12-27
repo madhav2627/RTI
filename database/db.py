@@ -87,14 +87,16 @@ def init_db(db_path: str) -> None:
 
 def check_db_health(db_path: str) -> bool:
     """Run a trivial SELECT 1 query to verify SQLite responsiveness."""
-    conn = get_connection(db_path)
+    conn = None
     try:
+        conn = get_connection(db_path)
         row = conn.execute("SELECT 1 AS ok").fetchone()
         return bool(row and row["ok"] == 1)
-    except sqlite3.Error:
+    except Exception:
         return False
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 def _safe_json_loads(raw: Any, fallback: Any) -> Any:
@@ -788,53 +790,59 @@ def toggle_deliverable(
     completed: bool,
     owner_token: Optional[str],
     status: Optional[str] = None,
+    base_version: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Quickly update a single deliverable's completion checkbox for the owning browser."""
+    """Update a deliverable atomically and create a revision only when it changes."""
     if not owner_token:
         return None
     now = utc_now_iso()
     conn = get_connection(db_path)
     try:
+        conn.execute("BEGIN IMMEDIATE")
+        lock = " FOR UPDATE" if is_postgres(db_path) else ""
         owner_row = conn.execute(
-            "SELECT id FROM analyses WHERE id = ? AND owner_token IS NOT NULL AND owner_token = ?",
+            "SELECT * FROM analyses WHERE id = ? AND owner_token IS NOT NULL AND owner_token = ?" + lock,
             (analysis_id, owner_token),
         ).fetchone()
         if owner_row is None:
             return None
-
-        row = conn.execute(
-            "SELECT * FROM deliverables WHERE id = ? AND analysis_id = ?",
-            (deliverable_id, analysis_id),
-        ).fetchone()
+        if base_version is not None and base_version != owner_row["current_version"]:
+            raise StaleVersion
+        row = conn.execute("SELECT * FROM deliverables WHERE id=? AND analysis_id=?",
+                           (deliverable_id, analysis_id)).fetchone()
         if row is None:
             return None
-
         next_status = status if status else row["status"]
-        conn.execute(
-            "UPDATE deliverables SET completed = ?, status = ? WHERE id = ? AND analysis_id = ?",
-            (1 if completed else 0, next_status, deliverable_id, analysis_id),
-        )
-        conn.execute(
-            "UPDATE analyses SET updated_at = ? WHERE id = ? AND owner_token = ?",
-            (now, analysis_id, owner_token),
-        )
-        conn.execute("INSERT INTO activity(project,actor,detail,stamp) VALUES(?,?,?,?)",
-                     (analysis_id, "Owner", f"{row['description']} · {next_status} · completed={completed}", now))
+        changed = bool(row["completed"]) != completed or row["status"] != next_status
+        version = owner_row["current_version"]
+        if changed:
+            version += 1
+            conn.execute("UPDATE deliverables SET completed=?,status=? WHERE id=? AND analysis_id=?",
+                         (int(completed), next_status, deliverable_id, analysis_id))
+            conn.execute("UPDATE analyses SET updated_at=?,current_version=? WHERE id=? AND owner_token=?",
+                         (now, version, analysis_id, owner_token))
+            saved_row = conn.execute("SELECT * FROM analyses WHERE id=? AND owner_token=?",
+                                     (analysis_id, owner_token)).fetchone()
+            hydrated = _hydrate_analysis(conn, saved_row)
+            snapshot = _serialize_analysis_snapshot(hydrated)
+            # Preserve scope-impact history; a completion checkbox is not a scope change.
+            metadata = hydrated.get("result_json", {})
+            snapshot["impact"] = metadata.get("impact", [])
+            snapshot["changed_codes"] = metadata.get("changed_codes", [])
+            summary = f"Deliverable {'completed' if completed else 'reopened'}: {row['description']}"
+            conn.execute("""INSERT INTO analysis_versions
+                            (analysis_id,version_number,snapshot_json,change_summary,created_at)
+                            VALUES(?,?,?,?,?)""",
+                         (analysis_id, version, json.dumps(snapshot, ensure_ascii=False), summary, now))
+            conn.execute("INSERT INTO activity(project,actor,detail,stamp) VALUES(?,?,?,?)",
+                         (analysis_id, "Owner", f"v{version} · {summary}", now))
+        updated = conn.execute("SELECT * FROM deliverables WHERE id=? AND analysis_id=?",
+                               (deliverable_id, analysis_id)).fetchone()
         conn.commit()
-
-        updated = conn.execute(
-            "SELECT * FROM deliverables WHERE id = ? AND analysis_id = ?",
-            (deliverable_id, analysis_id),
-        ).fetchone()
-        return {
-            "id": updated["id"],
-            "analysis_id": updated["analysis_id"],
-            "requirement_code": updated["requirement_code"],
-            "description": updated["description"],
-            "completed": bool(updated["completed"]),
-            "status": updated["status"],
-            "dependency_note": updated["dependency_note"],
-        }
+        return {"id": updated["id"], "analysis_id": updated["analysis_id"],
+                "requirement_code": updated["requirement_code"], "description": updated["description"],
+                "completed": bool(updated["completed"]), "status": updated["status"],
+                "dependency_note": updated["dependency_note"], "current_version": version}
     except Exception:
         conn.rollback()
         raise

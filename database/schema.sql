@@ -117,3 +117,24 @@ CREATE TABLE IF NOT EXISTS project_submissions (
  nonce TEXT NOT NULL,
  PRIMARY KEY (project, nonce)
 );
+
+-- Durable, owner-scoped idempotency receipts for creating briefs.
+-- Only hashes and a short-lived lease are stored, never the client text.
+CREATE TABLE IF NOT EXISTS brief_creation_requests (
+    owner_digest TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    payload_digest TEXT NOT NULL,
+    lease TEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    analysis_id INTEGER REFERENCES analyses (id) ON DELETE CASCADE,
+    PRIMARY KEY (owner_digest, request_key)
+);
+CREATE INDEX IF NOT EXISTS idx_brief_creation_expiry ON brief_creation_requests(expires_at);
+
+-- Shared rolling-window quotas for AI calls across all serverless instances.
+CREATE TABLE IF NOT EXISTS ai_request_events (
+    scope_digest TEXT NOT NULL,
+    hit_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_request_scope_time ON ai_request_events(scope_digest, hit_at);
+CREATE INDEX IF NOT EXISTS idx_ai_request_time ON ai_request_events(hit_at);
