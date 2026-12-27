@@ -83,7 +83,9 @@ Optionally copy `.env.example` to `.env`. Keep secrets out of source control. Re
 | GEMINI_TIMEOUT_SECONDS | Shared analysis time budget, default 25 seconds. |
 | DATABASE_PATH | Local SQLite file. |
 | DATABASE_URL / POSTGRES_URL | PostgreSQL connection URI, in precedence order ahead of SQLite. Use a dedicated database with TLS in production. |
-| RATELIMIT_ANALYSE / RATELIMIT_STORAGE_URI | AI request limit and optional shared rate-limit backend. Default counters are process-local. |
+| RATELIMIT_ANALYSE | Shared PostgreSQL/SQLite rolling limit per owner and client IP (default 8/hour, 2/minute). Duplicate replays do not consume AI quota. |
+| RATELIMIT_AI_GLOBAL | Shared project-wide AI-call ceiling (default 60/hour, 200/day); configure below your provider's actual quota. |
+| RATELIMIT_STORAGE_URI | Optional Flask-Limiter backend for other endpoints (process-local by default). |
 
 Production runs on Vercel with Flask, Python 3.12 and managed PostgreSQL. Import the repository root as a Flask project, configure the production variables above and deploy. The included `vercel.json` bundles templates, static assets and schema files with a 60-second function limit. Never rely on a serverless function’s local disk for shared projects. Confirm [health](https://rti-team-arrow.vercel.app/health) returns `status: ok` and `storage: postgresql`, then exercise the judge demo.
 
@@ -104,6 +106,12 @@ The browser submits the original text. The server validates each extraction and 
 
 Impact analysis follows explicit REQ codes in titles, descriptions and dependency notes. The map shows the saved graph. Revision reports also include removed references. High risk flags conflicts, circular references, blocked work or rejected prerequisites. Medium flags include open clarification, changed scope awaiting review, downstream dependencies, unresolved references and schedule language. Low means none of those signals fired. Timeline warnings do not predict delay duration.
 
+## Reliability safeguards
+
+Every creation request receives an idempotency identifier. A database receipt prevents duplicate sample, manual and AI briefs, even across separate serverless instances; an in-flight replay returns a clear pending message, a completed replay opens the same brief, and a failed request can be retried. A temporary browser-tab draft restores inputs after an interrupted analysis and clears on success or after its recovery window. No client message is stored in the receipt table.
+
+AI quotas use atomic rolling-window checks in the existing database, with a configurable project-wide ceiling. The app reserves time for the configured fallback model if the primary fails; manual and sample briefs still work without AI. Saves and deliverable toggles require a matching revision, and unsaved changes are protected with warnings. A concurrent update produces a clear conflict response rather than overwriting another teammate's work.
+
 ## Tests and verification
 
 With the virtual environment active, run from the repository root.
@@ -115,7 +123,7 @@ node --test tests/review-checks.test.mjs
 
 To exercise PostgreSQL, set `RTI_TEST_POSTGRES_URL` to a disposable direct PostgreSQL URI that permits creating schemas. Run the Python suite again. The route fixture creates and drops an isolated schema per test. SQLite migration tests remain on SQLite. Do not point tests at production.
 
-- **39 Python tests passed** in the default configuration and again with the PostgreSQL route fixture. **4 JavaScript tests passed**. Cases include invalid inputs, guest isolation, CSRF, demo re-entry, roles, assignment removal, repeated comments, competing saves, approval resets, expired and replaced links, dependency cycles, PDF output and AI error handling.
+- **47 Python tests passed** on a clean SQLite clone, including new concurrency, durable replay, provider retry, lease expiry, shared quota and stale-deliverable checks. The earlier 39-test suite also passed the disposable PostgreSQL route fixture. **4 JavaScript tests passed**. Cases include invalid inputs, guest isolation, CSRF, demo re-entry, roles, assignment removal, repeated comments, competing saves, approval resets, expired and replaced links, dependency cycles, PDF output and AI error handling.
 - Automated Gemini tests use controlled responses. A separate production test with a synthetic library request returned five requirements and three questions. A separate public demo test exercised client response, approval, revocation, team activity and PDF export. The synthetic briefs were deleted.
 - Browser checks covered the judge entry point, team filters, link creation, inline graph and a 375-pixel viewport. These are targeted checks, not a full browser compatibility or load test.
 
@@ -128,7 +136,7 @@ Anyone holding an active link can read the current scope and submit decisions. C
 | Client review | Optional verified reviewers, reminders and accessible response drafts | A reviewer can resume without losing unfinished answers |
 | Impact analysis | Editable dependency links and milestone dates | A changed milestone lists affected work with an explanation |
 | Team operations | Notifications, account recovery and activity filters | Members can find changes since their last visit |
-| Reliability | Shared rate counters, retention controls, restore drills and multi-browser regression tests | Document a successful restore and repeatable release checks |
+| Reliability | Quota dashboards, retention controls, restore drills and multi-browser regression tests | Document a successful restore and repeatable release checks |
 
 ## Team Arrow
 

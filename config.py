@@ -48,6 +48,7 @@ class Config:
     RATELIMIT_ENABLED = True
     RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://").strip() or "memory://"
     RATELIMIT_ANALYSE = os.getenv("RATELIMIT_ANALYSE", "8 per hour;2 per minute").strip() or "8 per hour;2 per minute"
+    RATELIMIT_AI_GLOBAL = os.getenv("RATELIMIT_AI_GLOBAL", "60 per hour;200 per day").strip()
     RATELIMIT_SAMPLE = os.getenv("RATELIMIT_SAMPLE", "20 per hour").strip() or "20 per hour"
     RATELIMIT_DEFAULT_POST = os.getenv("RATELIMIT_DEFAULT_POST", "60 per minute").strip() or "60 per minute"
 

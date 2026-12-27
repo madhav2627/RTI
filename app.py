@@ -30,6 +30,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from config import Config
 from services.collaboration import install_collaboration
 from services.impact import dependency_graph
+from services.reliability import claim_brief, abandon_brief, finish_brief, shared_ai_quota
 from database.db import (
     is_postgres,
     check_db_health,
@@ -189,7 +190,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         )
 
         # Keep personal/dynamic analysis pages out of shared caches
-        if request.endpoint not in ("static", "landing", "health"):
+        if request.endpoint not in ("static", "health"):
             response.headers["Cache-Control"] = "no-store"
 
         # Issue anonymous per-browser owner cookie on first HTML/API visit
@@ -213,6 +214,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             "min_request_length": app.config["MIN_REQUEST_LENGTH"],
             "asset_v": asset_version,
             "csrf_enabled": bool(app.config.get("WTF_CSRF_ENABLED", True)),
+            "draft_scope": hashlib.sha256((getattr(g,"rti_owner_token",None) or "").encode()).hexdigest(),
         }
 
     # ------------------------------------------------------------------
@@ -235,6 +237,68 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             ),
             status_code,
         )
+
+    def _creation_response(saved, replayed=False):
+        target_url = url_for("view_analysis", analysis_id=saved["id"])
+        if _wants_json():
+            return jsonify(ok=True, analysis_id=saved["id"], redirect_url=target_url,
+                           counts=saved["counts"], replayed=replayed), 200 if replayed else 201
+        return redirect(target_url)
+
+    def _creation_claim(action, name, text, data):
+        nonce = data.get("submission_id")
+        if nonce == "":
+            nonce = None
+        try:
+            claim = claim_brief(app.config["DATABASE_PATH"], g.rti_owner_token, action, name, text, nonce)
+        except ValueError as exc:
+            return None, _render_or_json_analyse_error(str(exc), 400, name, text)
+        except Exception as exc:
+            logger.warning("Brief receipt storage unavailable (%s)", type(exc).__name__)
+            return None, _render_or_json_analyse_error("Brief storage is temporarily unavailable. Your input is preserved; please retry.", 503, name, text)
+        if claim.status == "replay":
+            saved = get_analysis(app.config["DATABASE_PATH"], claim.analysis_id, g.rti_owner_token)
+            if saved:
+                return None, _creation_response(saved, replayed=True)
+            return None, _render_or_json_analyse_error("That brief is no longer available. Reload to start a new brief.", 409, name, text)
+        if claim.status == "pending":
+            return None, _render_or_json_analyse_error(
+                "This request is already being processed. Wait a few seconds, then retry to open the same brief.", 409, name, text)
+        if claim.status == "conflict":
+            return None, _render_or_json_analyse_error(
+                "This submission identifier belongs to a different request. Reload the workspace to start a new brief.", 409, name, text)
+        return claim, None
+
+    def _release_creation(claim):
+        try:
+            abandon_brief(app.config["DATABASE_PATH"], claim)
+        except Exception as exc:
+            logger.warning("Could not release failed request lease (%s); it will expire.", type(exc).__name__)
+
+    def _complete_creation(claim, payload, name, text):
+        saved = finish_brief(app.config["DATABASE_PATH"], claim, g.rti_owner_token, payload)
+        if saved is None:
+            return _render_or_json_analyse_error(
+                "This request took too long. Your text is preserved; retry to open or create the brief.", 409, name, text)
+        return _creation_response(saved)
+
+    def _check_ai_quota(name, text, include_global=True):
+        if not app.config.get("RATELIMIT_ENABLED", True):
+            return None
+        try:
+            wait = shared_ai_quota(app.config["DATABASE_PATH"], g.rti_owner_token,
+                get_remote_address(), analyse_limit, app.config.get("RATELIMIT_AI_GLOBAL", ""),
+                include_global=include_global)
+        except Exception:
+            logger.exception("Shared AI rate limiter unavailable; not calling Gemini.")
+            return _render_or_json_analyse_error(
+                "AI analysis is temporarily unavailable. Your input is preserved; try again or create a manual brief.", 503, name, text)
+        if not wait:
+            return None
+        response = app.make_response(_render_or_json_analyse_error(
+            "Too many requests — you're going a bit fast. Please wait before trying again, or create a manual brief.", 429, name, text))
+        response.headers["Retry-After"] = str(wait)
+        return response
 
     @app.route("/", methods=["GET"])
     def landing() -> str:
@@ -265,23 +329,17 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
     @app.route("/analyse/sample", methods=["POST"])
     @limiter.limit(sample_limit)
     def analyse_sample() -> Any:
-        payload = build_sample_analysis_payload()
-        saved = create_analysis(
-            app.config["DATABASE_PATH"],
-            payload,
-            owner_token=g.rti_owner_token,
-        )
-        target_url = url_for("view_analysis", analysis_id=saved["id"])
-        if _wants_json():
-            return jsonify(
-                {
-                    "ok": True,
-                    "analysis_id": saved["id"],
-                    "redirect_url": target_url,
-                    "counts": saved["counts"],
-                }
-            ), 201
-        return redirect(target_url)
+        data = request.get_json(silent=True) if request.is_json else request.form
+        if not isinstance(data, dict) and request.is_json:
+            abort(400)
+        claim, response = _creation_claim("sample", "", "", data)
+        if response is not None:
+            return response
+        try:
+            return _complete_creation(claim, build_sample_analysis_payload(), "", "")
+        except Exception:
+            _release_creation(claim)
+            raise
 
     # ------------------------------------------------------------------
     # Core Gemini analysis endpoint
@@ -299,18 +357,20 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         original = str(data.get("customer_request", "")).replace("\r\n", "\n").strip()
         if len(name) > app.config["MAX_PROJECT_NAME_LENGTH"] or len(original) > app.config["MAX_REQUEST_LENGTH"]:
             abort(400)
-        saved = create_analysis(app.config["DATABASE_PATH"], {
-            "project_name": name or "Untitled project",
-            "original_request": original,
-            "model_used": "manual",
-        }, owner_token=g.rti_owner_token)
-        target = url_for("view_analysis", analysis_id=saved["id"])
-        if _wants_json():
-            return jsonify(ok=True, analysis_id=saved["id"], redirect_url=target), 201
-        return redirect(target)
+        claim, response = _creation_claim("manual", name, original, data)
+        if response is not None:
+            return response
+        try:
+            return _complete_creation(claim, {
+                "project_name": name or "Untitled project",
+                "original_request": original,
+                "model_used": "manual",
+            }, name, original)
+        except Exception:
+            _release_creation(claim)
+            raise
 
     @app.route("/analyse", methods=["POST"])
-    @limiter.limit(analyse_limit)
     def analyse() -> Any:
         if request.is_json:
             payload = request.get_json(silent=True)
@@ -321,8 +381,9 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             raw_name = str(payload.get("project_name", ""))
             raw_request = str(payload.get("customer_request", ""))
         else:
-            raw_name = request.form.get("project_name", "")
-            raw_request = request.form.get("customer_request", "")
+            payload = request.form
+            raw_name = payload.get("project_name", "")
+            raw_request = payload.get("customer_request", "")
 
         clean_name, clean_request, validation_err = validate_customer_request(
             raw_name,
@@ -333,6 +394,9 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         )
 
         if validation_err:
+            limited = _check_ai_quota(raw_name, raw_request, include_global=False)
+            if limited is not None:
+                return limited
             if _wants_json():
                 return jsonify({"ok": False, "error": validation_err}), 400
             recent = list_analyses(app.config["DATABASE_PATH"], owner_token=g.rti_owner_token, limit=5)
@@ -351,15 +415,26 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
 
         assert clean_request is not None and clean_name is not None
 
+        claim, response = _creation_claim("ai", clean_name, clean_request, payload)
+        if response is not None:
+            return response
+        limited = _check_ai_quota(raw_name, raw_request)
+        if limited is not None:
+            _release_creation(claim)
+            return limited
+
         started = perf_counter()
         try:
             extraction, model_used = analyse_request_with_gemini(clean_request)
         except GeminiConfigError as exc:
+            _release_creation(claim)
             logger.warning("Gemini request skipped: API key is not configured.")
             return _render_or_json_analyse_error(str(exc), 503, raw_name, raw_request)
         except (GeminiServiceError, GeminiValidationError) as exc:
+            _release_creation(claim)
             return _render_or_json_analyse_error(str(exc), 502, raw_name, raw_request)
         except Exception:
+            _release_creation(claim)
             logger.exception("Unhandled error during /analyse")
             return _render_or_json_analyse_error(
                 "An unexpected error occurred while analysing the request. "
@@ -370,33 +445,19 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             )
 
         gemini_done = perf_counter()
-        traceable = build_traceable_analysis(
-            original_request=clean_request,
-            project_name_input=clean_name,
-            extraction=extraction,
-            model_used=model_used,
-        )
-        saved = create_analysis(
-            app.config["DATABASE_PATH"],
-            traceable,
-            owner_token=g.rti_owner_token,
-        )
-        logger.info(
-            "Analysis latency: Gemini %.2fs, validation and storage %.2fs",
-            gemini_done - started, perf_counter() - gemini_done,
-        )
-        target_url = url_for("view_analysis", analysis_id=saved["id"])
-
-        if _wants_json():
-            return jsonify(
-                {
-                    "ok": True,
-                    "analysis_id": saved["id"],
-                    "redirect_url": target_url,
-                    "counts": saved["counts"],
-                }
-            ), 201
-        return redirect(target_url)
+        try:
+            traceable = build_traceable_analysis(
+                original_request=clean_request, project_name_input=clean_name,
+                extraction=extraction, model_used=model_used)
+            response = _complete_creation(claim, traceable, raw_name, raw_request)
+            logger.info("Analysis latency: Gemini %.2fs, validation and storage %.2fs",
+                        gemini_done - started, perf_counter() - gemini_done)
+            return response
+        except Exception:
+            _release_creation(claim)
+            logger.exception("Unable to store the completed analysis")
+            return _render_or_json_analyse_error(
+                "Could not save the analysis. Your input is preserved; please retry.", 503, raw_name, raw_request)
 
     def _render_or_json_analyse_error(
         message: str,
@@ -473,9 +534,14 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             return jsonify({"ok": False, "error": "Analysis not found."}), 404
 
         data = request.get_json(silent=True)
-        if data is None:
-            return jsonify({"ok": False, "error": "Expected a JSON request body."}), 400
+        if not isinstance(data, dict):
+            return jsonify({"ok": False, "error": "Expected a JSON object."}), 400
 
+        base_version = data.get("base_version")
+        if type(base_version) is not int or base_version < 1:
+            return jsonify(ok=False, error="Reload the brief before saving; a valid base version is required."), 400
+        if base_version != existing["current_version"]:
+            return jsonify(ok=False, error="A newer revision is available. Your edits were not saved; reload the latest brief."), 409
         cleaned, err = validate_edit_payload(
             data,
             existing,
@@ -484,7 +550,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         if err or cleaned is None:
             return jsonify({"ok": False, "error": err or "Invalid edit data."}), 400
 
-        cleaned["base_version"] = data.get("base_version", existing["current_version"])
+        cleaned["base_version"] = base_version
         updated = save_analysis_edits(
             app.config["DATABASE_PATH"],
             analysis_id,
@@ -572,6 +638,9 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             if status_in not in ALLOWED_DELIVERABLE_STATUSES:
                 return jsonify({"ok": False, "error": "Invalid deliverable status."}), 400
 
+        base_version = data.get("base_version")
+        if type(base_version) is not int or base_version < 1:
+            return jsonify(ok=False, error="Reload the brief before saving; a valid base version is required."), 400
         updated_item = toggle_deliverable(
             app.config["DATABASE_PATH"],
             analysis_id,
@@ -579,6 +648,7 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             completed=completed,
             owner_token=g.rti_owner_token,
             status=status_in,
+            base_version=base_version,
         )
         if updated_item is None:
             return jsonify({"ok": False, "error": "Deliverable not found."}), 404
@@ -589,6 +659,8 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
             {
                 "ok": True,
                 "deliverable": updated_item,
+                "current_version": updated_item["current_version"],
+                "updated_at": refreshed["updated_at"],
                 "graph": dependency_graph(refreshed),
                 "counts": refreshed["counts"],
                 "copy_payload": {
