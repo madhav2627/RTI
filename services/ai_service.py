@@ -90,6 +90,15 @@ def _is_transient_network_error(exc: Exception) -> bool:
     )
 
 
+def _is_retryable_provider_error(exc: Exception) -> bool:
+    """Retry a temporary server/network failure, never auth, model or quota errors."""
+    code = _extract_status_code(exc)
+    if code is not None:
+        return code in (500, 502, 503, 504)
+    # Interactions may raise an SDK InternalServerError outside genai_errors.APIError.
+    return type(exc).__name__ == "InternalServerError" or _is_transient_network_error(exc)
+
+
 def _friendly_api_error_message(exc: Exception) -> str:
     """Map SDK/HTTP errors to calm, safe visitor-facing messages without leaking server details."""
     raw_msg = str(exc).lower()
@@ -177,13 +186,14 @@ def analyse_request_with_gemini(
     api_key: Optional[str] = None,
     model_name: Optional[str] = None,
     fallback_models: Optional[List[str]] = None,
-    retry_delay_seconds: float = 0.2,
+    retry_delay_seconds: float = 0.6,
 ) -> tuple[GeminiAnalysisResult, str]:
     """
     Send the customer request to Google Gemini and return a validated Pydantic model.
 
-    Retries once on timeout/connection errors and tries configured GEMINI_MODEL_FALLBACKS
-    once each when the active model returns 404, 429, or 5xx.
+    Tries configured GEMINI_MODEL_FALLBACKS when the active model returns 404, 429,
+    or 5xx, and retries the final model once on temporary upstream failures
+    within the original deadline.
     Returns (GeminiAnalysisResult, model_used).
     """
     key = (api_key if api_key is not None else Config.get_gemini_api_key()).strip()
@@ -244,7 +254,8 @@ def analyse_request_with_gemini(
                         attempt + 1,
                         candidate,
                     )
-                    if attempt == 0 and not has_next_fallback and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline and status_code is None:
+                    if attempt == 0 and not has_next_fallback and _is_retryable_provider_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline:
+                        logger.info("Retrying final Gemini model %s after transient failure", candidate)
                         time.sleep(retry_delay_seconds)
                         continue
                     if has_next_fallback and (_is_fallback_eligible(exc) or _is_transient_network_error(exc)):
@@ -259,7 +270,8 @@ def analyse_request_with_gemini(
                         attempt + 1,
                         candidate,
                     )
-                    if attempt == 0 and not has_next_fallback and _is_transient_network_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline:
+                    if attempt == 0 and not has_next_fallback and _is_retryable_provider_error(exc) and time.monotonic() + retry_delay_seconds < candidate_deadline:
+                        logger.info("Retrying final Gemini model %s after transient failure", candidate)
                         time.sleep(retry_delay_seconds)
                         continue
                     if has_next_fallback and (_is_fallback_eligible(exc) or _is_transient_network_error(exc)):
