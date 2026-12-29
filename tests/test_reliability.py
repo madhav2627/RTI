@@ -181,3 +181,49 @@ def test_fallback_reserve_even_when_primary_times_out(monkeypatch):
                                               fallback_models=["fallback"])
         assert model == "fallback"
         assert [call.kwargs["timeout"] for call in create.call_args_list] == [12, 11]
+
+
+
+class InternalServerError(Exception):
+    """Replicate Interactions SDK transient failure seen in production."""
+
+
+@pytest.mark.parametrize("first_error", [TimeoutError("timed out"), InternalServerError("503 Service Unavailable")])
+def test_fallback_503_retried_once_within_original_budget(monkeypatch, first_error):
+    monkeypatch.setattr(Config, "GEMINI_TIMEOUT_SECONDS", 25)
+    with patch("services.ai_service.genai.Client") as sdk, patch("services.ai_service.time") as clock:
+        clock.monotonic.side_effect = [0, 1, 14, 15, 15.6]
+        create = sdk.return_value.__enter__.return_value.interactions.create
+        create.side_effect = [first_error, InternalServerError("503 Service Unavailable"),
+                              SimpleNamespace(output_text=_mock_valid_json_text())]
+        _, model = analyse_request_with_gemini(TEXT, api_key="dummy", model_name="primary",
+                                              fallback_models=["fallback"])
+        assert model == "fallback"
+        assert [c.kwargs["model"] for c in create.call_args_list] == ["primary", "fallback", "fallback"]
+        assert [c.kwargs["timeout"] for c in create.call_args_list] == pytest.approx([12, 11, 9.4])
+        clock.sleep.assert_called_once_with(0.6)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429])
+def test_permanent_upstream_error_is_not_retried(status):
+    error = InternalServerError("Upstream error")
+    error.status_code = status
+    with patch("services.ai_service.genai.Client") as sdk:
+        create = sdk.return_value.__enter__.return_value.interactions.create
+        create.side_effect = error
+        with pytest.raises(GeminiServiceError):
+            analyse_request_with_gemini(TEXT, api_key="dummy", model_name="primary",
+                                        fallback_models=[])
+        assert create.call_count == 1
+
+
+def test_persistent_503_ends_after_single_retry():
+    error = InternalServerError("503 Service Unavailable")
+    error.status_code = 503
+    with patch("services.ai_service.genai.Client") as sdk:
+        create = sdk.return_value.__enter__.return_value.interactions.create
+        create.side_effect = error
+        with pytest.raises(GeminiServiceError):
+            analyse_request_with_gemini(TEXT, api_key="dummy", model_name="primary",
+                                        fallback_models=["fallback"], retry_delay_seconds=0)
+        assert create.call_count == 3
